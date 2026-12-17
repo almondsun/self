@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Updates self: pulls published changes, then installs what is missing and
+# uninstalls the modules that left the repo.
+# Omarchy runs it on every `omarchy update`, after almighty's update, through
+# the post-update hook that install sets up.
+set -euo pipefail
+
+SELF_PATH=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+
+printf '\n==> Update self\n'
+# Only main follows what is published; any other branch is work in progress.
+branch=$(git -C "$SELF_PATH" symbolic-ref --short -q HEAD || true)
+if [[ $branch != main ]]; then
+  echo "The clone at $SELF_PATH is on '${branch:-a detached HEAD}', not on main: not updating." >&2
+  exit 1
+fi
+# Never wait for credentials, and behave the same whatever the user's pull.rebase.
+GIT_TERMINAL_PROMPT=0 git -C "$SELF_PATH" -c pull.rebase=false pull --ff-only
+exec "$SELF_PATH/install" --upgrade

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Lints self's own scripts with shellcheck.
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+command -v shellcheck >/dev/null || fail "shellcheck is not installed: omarchy pkg add shellcheck"
+# The scripts at the top and the tests.
+shellcheck --shell=bash "$repo/install" "$repo/update" "$repo"/tests/* || fail "shellcheck found problems"
+
+echo OK

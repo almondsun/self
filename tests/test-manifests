@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Structural checks: the marketplace, the module plugins and the docs' links
+# are well formed. What a skill says is judged by evals on outcomes (almighty's
+# method), not here.
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+claude plugin validate "$repo" >/dev/null || fail "the marketplace does not validate"
+jq -e '.name == "self"' "$repo/.claude-plugin/marketplace.json" >/dev/null ||
+  fail "the marketplace is not named self"
+
+# Every module is a valid plugin without a version, listed in the marketplace at
+# its own directory and with its own description; otherwise install cannot
+# install it. Its skills have a name and a description.
+for dir in "$repo"/modules/*/; do
+  [[ -d $dir ]] || continue
+  dir=${dir%/}
+  manifest="$dir/.claude-plugin/plugin.json"
+  [[ -f $manifest ]] || fail "$dir has no .claude-plugin/plugin.json"
+  name=$(jq -r '.name // empty' "$manifest")
+  [[ -n $name ]] || fail "$manifest has no name"
+  claude plugin validate "$dir" >/dev/null || fail "the $name plugin does not validate"
+  jq -e 'has("version") | not' "$manifest" >/dev/null || fail "the $name plugin.json must not have a version"
+  jq -e --arg n "$name" --arg s "./modules/${dir##*/}" '.plugins | any(.name == $n and .source == $s)' \
+    "$repo/.claude-plugin/marketplace.json" >/dev/null ||
+    fail "the marketplace does not list $name at ./modules/${dir##*/}"
+  jq -e --arg n "$name" --slurpfile m "$manifest" '.plugins | any(.name == $n and .description == $m[0].description)' \
+    "$repo/.claude-plugin/marketplace.json" >/dev/null ||
+    fail "the marketplace's description of $name differs from its plugin.json"
+  for skill in "$dir"/skills/*/SKILL.md; do
+    [[ -f $skill ]] || continue
+    frontmatter=$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1' "$skill")
+    grep -q '^name: ' <<<"$frontmatter" || fail "$skill has no name"
+    grep -q '^description: ' <<<"$frontmatter" || fail "$skill has no description"
+  done
+done
+
+# Every relative link in the docs resolves.
+while IFS= read -r doc; do
+  while IFS= read -r target; do
+    [[ -e $(dirname -- "$doc")/${target%%#*} ]] || fail "$doc links $target, which does not exist"
+  done < <(grep -oE '\]\([^)#][^)]*\)' "$doc" | sed -E 's/^\]\((.*)\)$/\1/' | grep -vE '^[a-z]+:')
+done < <(find "$repo/README.md" "$repo/CLAUDE.md" "$repo/docs" "$repo/modules" -name '*.md')
+
+echo OK

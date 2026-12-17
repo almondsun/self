@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# Runs install from a clone of a temporary copy of the repo, with empty Claude
+# and Omarchy hook configurations. It checks that install refuses to run without
+# almighty and writes nothing, then that it installs the Omarchy post-update
+# hook, the marketplace and an empty ~/self, and that a second run changes
+# nothing. Then it publishes a module and runs the hook through Omarchy's own
+# runner, inside a terminal, and checks that the clone updates and the module is
+# enabled for ~/self only, with the person's files there left alone. It
+# publishes the module's removal and checks it leaves ~/self, and that a module
+# that fails is reported. Finally, it checks that a diverged clone, or one on
+# another branch, fails cleanly.
+set -euo pipefail
+
+# Git must not read the user's or the system's configuration.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+# The clone's path needs quoting, to check that the hook quotes it.
+clone="$tmp/se lf"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+commit() { git -C "$1" -c user.name=test -c user.email=test@example.invalid commit -qam "$2"; }
+# Replaces the origin's marketplace with the jq filter's output.
+marketplace() {
+  jq "$1" "$tmp/origin/.claude-plugin/marketplace.json" >"$tmp/marketplace.json"
+  mv "$tmp/marketplace.json" "$tmp/origin/.claude-plugin/marketplace.json"
+}
+
+# "Published" copy of the repo.
+mkdir -p "$tmp/origin"
+(cd "$repo" && git ls-files -z | xargs -0 cp --parents -t "$tmp/origin")
+git -C "$tmp/origin" init -q -b main
+git -C "$tmp/origin" add -A
+commit "$tmp/origin" initial
+git clone -q "$tmp/origin" "$clone"
+
+# Omarchy's agent-account dispatcher for claude runs the next claude on the
+# PATH. The test sets CLAUDE_CONFIG_DIR itself, so the real CLI is all it needs.
+PATH=$(tr : '\n' <<<"$PATH" | grep -vxF "$HOME/.local/state/omarchy/agent-accounts/bin" | paste -sd :)
+export HOME="$tmp/user" CLAUDE_CONFIG_DIR="$tmp/claude"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" \
+  XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
+mkdir -p "$HOME"
+# Some tools read config files from the working directory upwards: start
+# outside the user's home so none finds the real ones.
+cd "$tmp"
+hooks="$HOME/.config/omarchy/hooks/post-update.d"
+hook="$hooks/self.hook"
+self="$HOME/self"
+
+# The plugins installed in ~/self, and whether each is enabled where the list
+# runs from.
+in_self() {
+  local real
+  real=$(cd -- "$self" && pwd -P)
+  (cd -- "${1:-$self}" && claude plugin list --json) |
+    jq -c --arg p "$real" '[.[] | select(.scope == "project" and .projectPath == $p) | {id, enabled}]'
+}
+# Everything in ~/self: type, mode, size, time and contents. With "own", only
+# the person's: no ~/self itself, nor the .claude folder Claude Code writes.
+snapshot() (
+  cd -- "$self"
+  if [[ ${1:-} == own ]]; then
+    find . -mindepth 1 -path ./.claude -prune -o -printf '%y %m %s %T@ %p\n' | sort
+    find . -path ./.claude -prune -o -type f -exec sha256sum -- {} + | sort
+  else
+    find . -printf '%y %m %s %T@ %p\n' | sort
+    find . -type f -exec sha256sum -- {} + | sort
+  fi
+)
+
+# E7: without almighty, install says so and writes nothing.
+status=0
+"$clone/install" </dev/null >"$tmp/e7.log" 2>&1 || status=$?
+[[ $status == 1 ]] || { cat "$tmp/e7.log"; fail "install without almighty exited $status, not 1"; }
+grep -q 'self needs almighty' "$tmp/e7.log" || { cat "$tmp/e7.log"; fail "install did not say it needs almighty"; }
+[[ ! -e $hook ]] || fail "install wrote the hook without almighty"
+[[ ! -e $self ]] || fail "install created ~/self without almighty"
+! claude plugin marketplace list --json | jq -e 'any(.[]; .name == "self")' >/dev/null ||
+  fail "install added the self marketplace without almighty"
+
+# A stand-in for almighty: its marketplace, and a hook that Omarchy must run
+# before self's.
+mkdir -p "$tmp/almighty/.claude-plugin" "$hooks"
+echo '{"name":"almighty","owner":{"name":"test"},"plugins":[]}' >"$tmp/almighty/.claude-plugin/marketplace.json"
+claude plugin marketplace add "$tmp/almighty" >/dev/null 2>&1 || fail "could not add the stand-in almighty marketplace"
+printf '#!/bin/bash\necho "==> Update almighty (stand-in)"\n' >"$hooks/almighty.hook"
+
+# E1: the first run, with no module in the repo.
+"$clone/install" </dev/null >"$tmp/first.log" 2>&1 || { cat "$tmp/first.log"; fail "the first run failed"; }
+[[ -f $hook ]] || fail "install did not install $hook"
+bash -n "$hook" || fail "the hook is not valid bash"
+grep -qF "timeout --foreground -k 1m 30m $(printf %q "$clone/update")" "$hook" ||
+  fail "the hook does not run $clone/update under a timeout"
+claude plugin marketplace list --json |
+  jq -e --arg p "$clone" 'any(.[]; .name == "self" and ([.[] | strings] | index($p) != null))' >/dev/null ||
+  fail "the self marketplace does not point to $clone"
+[[ -d $self && -z $(ls -A "$self") ]] || fail "install did not create an empty ~/self"
+[[ $(stat -c %a "$self") == 700 ]] || fail "$self is not private to the person"
+grep -qxF 'No module in the repo.' "$tmp/first.log" || { cat "$tmp/first.log"; fail "the first run did not say there is no module"; }
+
+# E2: a second run changes nothing.
+cp "$hook" "$tmp/hook.first"
+before=$(snapshot)
+"$clone/install" </dev/null >"$tmp/plain.log" 2>&1 || { cat "$tmp/plain.log"; fail "the second run failed"; }
+grep -qxF "$self: already there." "$tmp/plain.log" || { cat "$tmp/plain.log"; fail "the second run did not find ~/self"; }
+[[ $(snapshot) == "$before" ]] || fail "the second run changed ~/self"
+cmp -s "$tmp/hook.first" "$hook" || fail "the second run changed the hook"
+
+# E3: a ~/self that exists before install runs keeps its mode and contents.
+chmod 755 "$self"
+before=$(snapshot)
+"$clone/install" </dev/null >"$tmp/existing.log" 2>&1 || { cat "$tmp/existing.log"; fail "the run on an existing ~/self failed"; }
+[[ $(stat -c %a "$self") == 755 ]] || fail "install changed the mode of an existing $self"
+[[ $(snapshot) == "$before" ]] || fail "install changed an existing $self"
+chmod 700 "$self"
+
+# E3: the person's own files in ~/self, which install must never touch.
+mkdir "$self/papers"
+echo "A note." >"$self/notes.md"
+echo "A scan." >"$self/papers/scan.txt"
+own=$(snapshot own)
+
+# E4 and E6: publish a module and update through Omarchy's hook runner, as
+# `omarchy update` does. An uncommitted change that does not conflict must not
+# stop the update, even with pull.rebase=true, which makes `git pull` refuse any
+# unstaged change.
+mkdir -p "$tmp/origin/modules/alpha/.claude-plugin"
+echo '{"name":"alpha","description":"A test module"}' >"$tmp/origin/modules/alpha/.claude-plugin/plugin.json"
+marketplace '.plugins += [{"name":"alpha","source":"./modules/alpha","description":"A test module"}]'
+git -C "$tmp/origin" add -A
+commit "$tmp/origin" "publish a module"
+git -C "$clone" config pull.rebase true
+echo "Uncommitted change." >>"$clone/README.md"
+# Inside a terminal, as `omarchy update` runs it: a command that touches the
+# terminal from outside its foreground would be suspended there. Its input stays
+# open: at end of input, script gives EOF to whatever reads the terminal.
+exec 3< <(sleep 3600)
+sleeper=$!
+timeout 10m script -qefc 'omarchy hook post-update' "$tmp/update.raw" <&3 >/dev/null 2>&1 ||
+  { kill "$sleeper"; tr -d '\r' <"$tmp/update.raw"; fail "the update run failed or hung"; }
+kill "$sleeper"
+exec 3<&-
+tr -d '\r' <"$tmp/update.raw" >"$tmp/update.log"
+! grep -q 'Hook failed' "$tmp/update.log" || { cat "$tmp/update.log"; fail "the hook failed during the update"; }
+[[ $(git -C "$clone" rev-parse HEAD) == $(git -C "$tmp/origin" rev-parse HEAD) ]] ||
+  fail "the update did not bring the published commit"
+[[ $(grep -o '^==> Update [A-Za-z]*' "$tmp/update.log" | paste -sd ,) == '==> Update almighty,==> Update self' ]] ||
+  { cat "$tmp/update.log"; fail "Omarchy did not run almighty's hook before self's"; }
+[[ $(in_self) == '[{"id":"alpha@self","enabled":true}]' ]] ||
+  fail "alpha@self is not installed and enabled in ~/self: $(in_self)"
+[[ $(in_self "$tmp") == '[{"id":"alpha@self","enabled":false}]' ]] ||
+  fail "alpha@self is enabled outside ~/self: $(in_self "$tmp")"
+! claude plugin list --json | jq -e 'any(.[]; .id == "alpha@self" and .scope != "project")' >/dev/null ||
+  fail "alpha@self is installed at another scope"
+jq -e '. == {enabledPlugins: {"alpha@self": true}}' "$self/.claude/settings.json" >/dev/null ||
+  fail "$self/.claude/settings.json holds more than the module: $(cat "$self/.claude/settings.json")"
+[[ $(snapshot own) == "$own" ]] || fail "the update changed the person's files in ~/self"
+[[ $(cd -- "$self" && find .claude -mindepth 1) == .claude/settings.json ]] ||
+  fail "the update wrote more than .claude/settings.json in ~/self"
+
+# E2, with a module: a plain run changes nothing in ~/self.
+before=$(snapshot)
+"$clone/install" </dev/null >"$tmp/plain2.log" 2>&1 || { cat "$tmp/plain2.log"; fail "the plain run with a module failed"; }
+grep -qxF 'alpha: already installed.' "$tmp/plain2.log" || { cat "$tmp/plain2.log"; fail "the plain run did not find alpha installed"; }
+[[ $(snapshot) == "$before" ]] || fail "the plain run with a module changed ~/self"
+
+# E5: the published change removes the module, which must leave ~/self. It
+# also adds a module that the marketplace does not list: install reports it at
+# the end and exits non-zero, so Omarchy says the hook failed, and the steps
+# after it still run.
+git -C "$tmp/origin" rm -rq modules/alpha
+marketplace '.plugins |= map(select(.name != "alpha"))'
+mkdir -p "$tmp/origin/modules/broken/.claude-plugin"
+echo '{"name":"broken"}' >"$tmp/origin/modules/broken/.claude-plugin/plugin.json"
+git -C "$tmp/origin" add -A
+commit "$tmp/origin" "remove a module, add one that is not listed"
+omarchy hook post-update </dev/null >"$tmp/removed.log" 2>&1 || { cat "$tmp/removed.log"; fail "Omarchy's hook runner failed"; }
+grep -q 'Failed: .*broken@self' "$tmp/removed.log" || { cat "$tmp/removed.log"; fail "the module that failed was not reported"; }
+grep -q 'Hook failed' "$tmp/removed.log" || { cat "$tmp/removed.log"; fail "a failed module did not fail the hook"; }
+[[ $(in_self) == '[]' ]] || fail "the module removed from the repo is still installed in ~/self: $(in_self)"
+jq -e '.enabledPlugins == {}' "$self/.claude/settings.json" >/dev/null ||
+  fail "$self/.claude/settings.json still enables a module: $(cat "$self/.claude/settings.json")"
+[[ $(snapshot own) == "$own" ]] || fail "the removal changed the person's files in ~/self"
+
+# E6: a clone with its own commits cannot fast-forward: the hook fails, Omarchy
+# carries on, and install does not run.
+git -C "$clone" checkout -q -- README.md
+echo "Local change." >>"$clone/README.md"
+commit "$clone" "local change"
+head=$(git -C "$clone" rev-parse HEAD)
+echo "Another change." >>"$tmp/origin/README.md"
+commit "$tmp/origin" "another change"
+omarchy hook post-update </dev/null >"$tmp/diverged.log" 2>&1 || { cat "$tmp/diverged.log"; fail "Omarchy's hook runner failed"; }
+grep -q 'Hook failed' "$tmp/diverged.log" || { cat "$tmp/diverged.log"; fail "a diverged clone did not fail the hook"; }
+! grep -q '==> Modules' "$tmp/diverged.log" || fail "install ran on a diverged clone"
+[[ $(git -C "$clone" rev-parse HEAD) == "$head" ]] || fail "the diverged clone moved"
+
+# A clone on another branch, even one that tracks main, is not updated.
+git -C "$clone" fetch -q
+git -C "$clone" checkout -q -b feature origin/main
+head=$(git -C "$clone" rev-parse HEAD)
+echo "One more change." >>"$tmp/origin/README.md"
+commit "$tmp/origin" "one more change"
+omarchy hook post-update </dev/null >"$tmp/branch.log" 2>&1 || { cat "$tmp/branch.log"; fail "Omarchy's hook runner failed"; }
+grep -q 'not on main' "$tmp/branch.log" || { cat "$tmp/branch.log"; fail "a clone on another branch was not refused"; }
+grep -q 'Hook failed' "$tmp/branch.log" || fail "a clone on another branch did not fail the hook"
+[[ $(git -C "$clone" rev-parse HEAD) == "$head" ]] || fail "the clone on another branch moved"
+
+echo OK

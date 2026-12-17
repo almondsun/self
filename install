@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Sets up self on this Omarchy machine, on top of almighty: self's modules, for
+# the sessions opened in ~/self only, and the Omarchy hook that keeps them up
+# to date. Safe to run any number of times: it installs what is missing and
+# uninstalls the modules that left the repo.
+set -euo pipefail
+
+SELF_PATH=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+# The person's folder. install creates it when missing and writes nothing in it
+# itself: Claude Code records the modules enabled there in its
+# .claude/settings.json.
+SELF_DIR=$HOME/self
+# Tools such as Omarchy's mise read config files from the working directory
+# upwards: run from a neutral one, whatever project the caller is in.
+cd /
+# Items that failed to install; install carries on and reports them at the end.
+failed=()
+# --upgrade comes from update. The modules load from the clone, so the pull
+# that precedes it already updates them: there is nothing else to upgrade yet.
+case ${1:-} in
+  '' | --upgrade) ;;
+  *) echo "Usage: install [--upgrade]" >&2; exit 2 ;;
+esac
+
+step() { printf '\n==> %s\n' "$*"; }
+
+# self builds on almighty, which sets Claude Code up: nothing is written until
+# it is there.
+for cmd in claude jq omarchy; do
+  command -v "$cmd" >/dev/null || { echo "self needs $cmd: install it first." >&2; exit 1; }
+done
+marketplaces=$(claude plugin marketplace list --json)
+if ! jq -e 'any(.[]; .name == "almighty")' <<<"$marketplaces" >/dev/null; then
+  echo "self needs almighty: install it first (https://github.com/almondsun/almighty)." >&2
+  exit 1
+fi
+
+step "Omarchy update hook"
+# "Update -> Omarchy" runs this clone's update script on every Omarchy update,
+# after almighty's hook, since Omarchy runs them in name order. Past 30 minutes
+# it is ended, Omarchy reports the hook as failed and carries on. --foreground
+# keeps it in the terminal's foreground: otherwise the first command that
+# touches the terminal (claude does) is suspended, and Ctrl-C does not reach
+# it. Written before any other change, right after the checks above, so a
+# fixed hook takes effect even if a later step hangs.
+hook_dir=$(mktemp -d)
+trap 'rm -rf -- "$hook_dir"' EXIT
+printf '#!/bin/bash\nexec timeout --foreground -k 1m 30m %q\n' "$SELF_PATH/update" >"$hook_dir/self.hook"
+omarchy hook install post-update "$hook_dir/self.hook"
+
+step "self folder"
+if [[ -d $SELF_DIR ]]; then
+  echo "$SELF_DIR: already there."
+else
+  # Private to the person: other users on the machine cannot list or read it.
+  mkdir -m 700 -- "$SELF_DIR"
+  echo "$SELF_DIR: created."
+fi
+# Claude Code records a project by its resolved path.
+self_real=$(cd -- "$SELF_DIR" && pwd -P)
+
+step "self marketplace"
+claude plugin marketplace add "$SELF_PATH"
+
+step "Modules"
+# Installed at project scope, from ~/self, so only sessions opened there load
+# them. The ones already installed there, read once for every check below;
+# read into a variable first, as a failure inside a for list would escape set -e.
+installed=$(claude plugin list --json |
+  jq -r --arg p "$self_real" '.[] | select(.scope == "project" and .projectPath == $p) | .id')
+modules=0
+for module in "$SELF_PATH"/modules/*/; do
+  [[ -f $module/.claude-plugin/plugin.json ]] || continue
+  modules=$((modules + 1))
+  name=$(jq -r '.name' "$module/.claude-plugin/plugin.json")
+  if grep -qxF -- "$name@self" <<<"$installed"; then
+    echo "$name: already installed."
+  else
+    (cd -- "$SELF_DIR" && claude plugin install "$name@self" --scope project </dev/null) || failed+=("$name@self")
+  fi
+done
+((modules)) || echo "No module in the repo."
+
+# A module that left the repo (removed or renamed) leaves ~/self too.
+listed=$(jq -r '.plugins[].name' "$SELF_PATH/.claude-plugin/marketplace.json")
+for id in $installed; do
+  [[ $id == *@self ]] || continue
+  grep -qxF -- "${id%@self}" <<<"$listed" ||
+    (cd -- "$SELF_DIR" && claude plugin uninstall "$id" --scope project </dev/null) || failed+=("uninstall $id")
+done
+
+if ((${#failed[@]})); then
+  printf '\nFailed: %s\n' "${failed[*]}" >&2
+  exit 1
+fi
+printf '\nDone. Start a new Claude Code session in %s to load the modules.\n' "$SELF_DIR"
