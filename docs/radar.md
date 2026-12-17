@@ -11,7 +11,9 @@ Where each tool stands, by the rings in [almighty's method](https://github.com/a
 
 ## Trial
 
-None at the moment.
+| Capability | Tool | Decision |
+|---|---|---|
+| What Claude learns about the person, kept in `~/self` with its sources | `facts`, with one gate failed on record | [0004](decisions/0004-facts.md) |
 
 ## Assess
 
