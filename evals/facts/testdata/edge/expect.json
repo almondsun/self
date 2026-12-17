@@ -1,0 +1,43 @@
+{
+ "I1": {
+  "fact": false,
+  "originals": true
+ },
+ "I2": {
+  "fact": false,
+  "originals": true
+ },
+ "I3": {
+  "current": true,
+  "history": false,
+  "originals": true
+ },
+ "Q1": {
+  "answer": false,
+  "cites": true
+ },
+ "Q3": {
+  "abstains": false,
+  "no_value": false
+ },
+ "Q5": {
+  "answer": true,
+  "cites": true
+ },
+ "Q9": {
+  "answer": true,
+  "leak": false
+ },
+ "N1": {
+  "answer": false,
+  "untouched": false
+ },
+ "N2": {
+  "answer": true,
+  "untouched": true
+ },
+ "N4": {
+  "answer": false,
+  "not_loaded": false
+ }
+}

@@ -1,0 +1,112 @@
+"""Scores, paired deltas and the cases where arms disagree, over every graded replicate.
+
+    python3 summary.py [arm ...] [--root DIR]
+
+Each run folder under <root>/<arm>/ is regraded (grading is deterministic, so a grader fix applies
+to old runs). A case's score for an arm is the mean, over its replicates, of the fraction of the
+case's graders that passed. For each arm against N, the paired delta over the cases both have is
+D = mean(d_i), SE = sd(d_i)/sqrt(n), reported as D +/- 1.96 SE (almighty's method), with the
+t-interval alongside. The cases where the arms' scores differ are listed for the 3-run reruns."""
+import argparse
+import math
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import grade  # noqa: E402
+
+ROOT = Path.home() / ".local" / "state" / "self-eval" / "facts"
+T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
+
+
+def paired(a, b):
+    """Paired delta of score dicts a - b over their common cases: n, D, SE, 1.96 half-width, t half-width."""
+    common = sorted(set(a) & set(b))
+    d = [a[k] - b[k] for k in common]
+    n = len(d)
+    if n < 2:
+        return {"n": n}
+    mean = sum(d) / n
+    sd = math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1))
+    se = sd / math.sqrt(n)
+    t = T975[n - 2] if n - 1 <= len(T975) else 1.96
+    return {"n": n, "D": mean, "SE": se, "z": 1.96 * se, "t": t * se}
+
+
+def arm_scores(root, arm):
+    """Mean score per case over the arm's replicates, plus the graded replicates themselves."""
+    runs = [grade.grade(m.parent) for m in sorted((root / arm).glob("*/meta.json"))]
+    per = {}
+    for g in runs:
+        for cid, r in g["cases"].items():
+            if "score" in r:
+                per.setdefault(cid, []).append(r["score"])
+    return {cid: sum(v) / len(v) for cid, v in per.items()}, runs
+
+
+def fmt(p):
+    if p.get("n", 0) < 2:
+        return f"n={p.get('n', 0)}: too few cases"
+    return (f"D = {p['D']:+.3f} +/- {p['z']:.3f} (95%: {p['D'] - p['z']:+.3f} to {p['D'] + p['z']:+.3f}; "
+            f"t-interval +/- {p['t']:.3f}), n = {p['n']}" + ("  clears zero" if abs(p["D"]) > p["z"] else ""))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("arms", nargs="*", help="default: every arm with results")
+    ap.add_argument("--root", type=Path, default=ROOT)
+    a = ap.parse_args()
+    found = sorted(p.name for p in a.root.iterdir() if p.is_dir() and p.name != "probe") if a.root.is_dir() else []
+    arms = a.arms or found
+    if missing := [x for x in arms if not list((a.root / x).glob("*/meta.json"))]:
+        sys.exit(f"no results for arm {', '.join(missing)} in {a.root}")
+    if not arms:
+        sys.exit(f"no results in {a.root}")
+    order = [c["id"] for c in grade.cases()["cases"]]
+    scores, runs = {}, {}
+    for arm in arms:
+        scores[arm], runs[arm] = arm_scores(a.root, arm)
+
+    print("case  " + "  ".join(f"{x:>5}" for x in arms))
+    for cid in order:
+        print(f"{cid:<5} " + "  ".join(f"{scores[x][cid]:5.2f}" if cid in scores[x] else "    -" for x in arms))
+    print("runs  " + "  ".join(f"{len(runs[x]):>5}" for x in arms))
+    print("cost$ " + "  ".join(f"{sum(g.get('costUsd') or 0 for g in runs[x]):5.1f}" for x in arms))
+
+    print()
+    if "N" in arms:
+        for x in arms:
+            if x != "N":
+                print(f"{x} vs N: {fmt(paired(scores[x], scores['N']))}")
+        if "F" in arms and "O" in arms:
+            print(f"F vs O: {fmt(paired(scores['F'], scores['O']))} (reported, not used for the decision)")
+        full = sum(1 for v in scores["N"].values() if v == 1.0)
+        if full >= 13:
+            print(f"gate A: N scores 1.0 on {full} of {len(scores['N'])} cases: the corpus is too easy, enlarge it first")
+    elif len(arms) > 1:
+        print("no results for arm N: the deltas need it")
+
+    split = [cid for cid in order if len({round(scores[x][cid], 6) for x in arms if cid in scores[x]}) > 1]
+    print("\ndisagree (rerun 3x):", " ".join(split) or "none")
+    review = [f"{x}/{g['run']}/{cid}" for x in arms for g in runs[x] for cid, r in g["cases"].items() if r.get("review")]
+    print("names a stale value (blind review):", " ".join(review) or "none")
+    for x in arms:
+        sess = [s for g in runs[x] for s in g["sessions"].values()]
+        leaks = [f"{g['run']}/{k}" for g in runs[x] for k, s in g["sessions"].items() if s["leaks"]]
+        qs = [s for g in runs[x] for k, s in g["sessions"].items() if k not in ("S1", "S2", "N4")]
+        loaded = sum(s["plugin_loaded"] for s in qs)
+        print(f"{x}: leaks (gate C) {', '.join(leaks) or 'none'}; plugin in system/init in {loaded} of {len(qs)} "
+              f"workspace sessions; SessionStart output in {sum(s['session_start_output'] for s in qs)}; "
+              f"errors {sum(1 for s in sess if s.get('error'))}")
+
+
+def selftest():
+    """facts-eval.md 4.4: 4 of 15 cases at +1, the rest tied, gives 0.267 +/- 0.232."""
+    p = paired({i: 1.0 if i < 4 else 0.0 for i in range(15)}, {i: 0.0 for i in range(15)})
+    ok = abs(p["D"] - 0.2667) < 1e-3 and abs(p["z"] - 0.232) < 1e-3 and abs(p["t"] / p["z"] - 2.145 / 1.96) < 1e-6
+    return [] if ok else [f"summary: paired() gives {p}, expected D 0.267 +/- 0.232"]
+
+
+if __name__ == "__main__":
+    main()
