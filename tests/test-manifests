@@ -40,9 +40,9 @@ for dir in "$repo"/modules/*/; do
 done
 
 # The facts module's two SessionStart hooks, with no model: the convention
-# whole and the index whole (H1), the first-use setup (H2), an index cut to its
+# whole and the index whole, the first-use setup, an index cut to its
 # whole lines within 200 lines and 9,500 characters, with a note exactly when
-# lines are left out (H3), and no CLAUDE_PROJECT_DIR (H4). Each hook exits 0 and
+# lines are left out, and no CLAUDE_PROJECT_DIR. Each hook exits 0 and
 # prints valid hook JSON, or the index hook nothing when there is no readable
 # index, and every context stays under Claude Code's 10,000-character cap.
 hook=$repo/modules/facts/hooks/session-start
@@ -73,22 +73,22 @@ if [[ -d $repo/modules/facts ]]; then
     ctx=$(context index / CLAUDE_PROJECT_DIR="$tmp/$1")
     lines=$(sed '1,2d; /^$/,$d' <<<"$ctx" | wc -l)
     [[ $ctx == *'(The index is longer than this'* ]] && note=noted
-    [[ "$lines $note" == "$2 $3" ]] || fail "H3: the facts index hook showed $lines lines of $1, $note, not $2, $3"
+    [[ "$lines $note" == "$2 $3" ]] || fail "the facts index hook showed $lines lines of $1, $note, not $2, $3"
   }
 
   printf '# Facts\n\nOwner: Test Person\n\n## identity\n- identity/passport-2019.md: passport\n' | project h1
   [[ $(context convention / CLAUDE_PROJECT_DIR="$tmp/h1") == "$convention" ]] ||
-    fail "H1: the facts convention hook did not give the convention whole, and only it"
+    fail "the facts convention hook did not give the convention whole, and only it"
   [[ $(context index / CLAUDE_PROJECT_DIR="$tmp/h1") == "## facts/index.md"$'\n\n'"$(cat -- "$tmp/h1/facts/index.md")" ]] ||
-    fail "H1: the facts index hook did not give the whole index, and only it"
+    fail "the facts index hook did not give the whole index, and only it"
 
   mkdir -p "$tmp/h2"
   ctx=$(context convention / CLAUDE_PROJECT_DIR="$tmp/h2")
-  [[ $ctx == "$convention"$'\n\n## First use\n\n'* ]] || fail "H2: the facts convention hook did not give the convention, then the first use"
+  [[ $ctx == "$convention"$'\n\n## First use\n\n'* ]] || fail "the facts convention hook did not give the convention, then the first use"
   [[ $ctx == *'ask them to confirm'* && $ctx == *'Only once they confirm, create facts/index.md'* ]] ||
-    fail "H2: without an index, the facts hook does not ask to confirm before creating it"
+    fail "without an index, the facts hook does not ask to confirm before creating it"
   no_index / CLAUDE_PROJECT_DIR="$tmp/h2"
-  [[ -z $(ls -A -- "$tmp/h2") ]] || fail "H2: the facts hooks wrote in the project"
+  [[ -z $(ls -A -- "$tmp/h2") ]] || fail "the facts hooks wrote in the project"
 
   # By lines: 250, and 201 with no newline at the end.
   seq 250 | project h3-lines
@@ -122,12 +122,12 @@ if [[ -d $repo/modules/facts ]]; then
 
   echo '- marker-h4' | project h4
   grep -qx -- '- marker-h4' <<<"$(context index "$tmp/h4" -u CLAUDE_PROJECT_DIR)" ||
-    fail "H4: without CLAUDE_PROJECT_DIR, the facts index hook did not read the index in its cwd"
+    fail "without CLAUDE_PROJECT_DIR, the facts index hook did not read the index in its cwd"
   [[ $(context convention "$tmp/h4" -u CLAUDE_PROJECT_DIR) == "$convention" ]] ||
-    fail "H4: without CLAUDE_PROJECT_DIR, the facts convention hook did not find the index in its cwd"
+    fail "without CLAUDE_PROJECT_DIR, the facts convention hook did not find the index in its cwd"
   mkdir -p "$tmp/h4-none"
   [[ $(context convention "$tmp/h4-none" -u CLAUDE_PROJECT_DIR) == *'## First use'* ]] ||
-    fail "H4: without CLAUDE_PROJECT_DIR or an index, the facts hook did not offer setup"
+    fail "without CLAUDE_PROJECT_DIR or an index, the facts hook did not offer setup"
   no_index "$tmp/h4-none" -u CLAUDE_PROJECT_DIR
 fi
 

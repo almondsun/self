@@ -29,7 +29,7 @@ Nothing to do: **Update → Omarchy** (or `omarchy update`) also pulls this repo
 > - **Searches leave the machine.** Exa, which almighty searches with, trains its models on queries, and Parallel sees every page read through it. A search can carry a personal fact.
 > - **A planted instruction can act.** A document or web page that Claude reads can tell it to send the folder's contents out, and bypass mode does not stop it.
 > - **Other sessions can read `~/self`.** Every Claude Code session on the machine runs with the same rights, in any folder.
-> - **Passwords and tokens stay out** of the folder: they belong in a password manager.
+> - **Passwords and tokens stay out** of the folder, `inbox/` included: they belong in a password manager. While `facts` is in Trial, Claude once typed a PIN it had read into a command ([decision](docs/decisions/0004-facts.md)).
 >
 > Every update also runs this repo's latest `main`, on a machine where almighty has turned on passwordless sudo. Install it only if you trust whoever can push here; otherwise, use a fork of your own.
 
