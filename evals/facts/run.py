@@ -4,11 +4,14 @@
     python3 run.py <arm> --dry-run [--keep]   builds the box and workspace, prints every command, calls no model
     python3 run.py probe [--keep]             one session: does a SessionStart hook show in the stream?
     python3 run.py selftest                   grades the canned traces in testdata/ and checks ensure_login
-                                              with the login stubbed, and state() and restore() on a tiny
-                                              box; no network, no model
+                                              with the login stubbed, state() and restore() on a tiny box,
+                                              and each arm's prompts; no network, no model
 
 Arms: N Claude Code alone, O claude-obsidian, W obsidian-wiki, F self's facts module (refused until
-modules/facts exists). arms.sh is the only place where they differ.
+modules/facts exists). arms.sh is the only place where they differ. Every arm gets the same request
+text, through its documented entry points: an arm with an ingest command (arms.sh's ingest) gets it,
+and one space, before S1's and S2's text, and one with a query command before each question about
+the person (a case with "use": "query"). Tasks and controls are the text alone, for every arm.
 
 One replicate: the arm's config is kept as set-up left it (cfg0), S1 ingests inbox/, S2 adds the
 move letter and ingests it, then the box's home and config are snapshotted, and each question or
@@ -301,7 +304,8 @@ class Box:
     def arm_files(self):
         read = lambda n: (self.arm / n).read_text().strip() if (self.arm / n).exists() else ""
         env = dict(l.split("=", 1) for l in read("env").splitlines() if "=" in l)
-        return {"mode": read("mode") or "none", "plugin": read("plugin"), "plugin_dir": read("plugin_dir"), "env": env}
+        return {"mode": read("mode") or "none", "plugin": read("plugin"), "plugin_dir": read("plugin_dir"), "env": env,
+                "ingest": read("ingest"), "query": read("query"), "skills": read("skills")}
 
     def check_login_copies(self, *more):
         """The login must exist only as the bind mount: on the host, its mount point is an empty file.
@@ -322,14 +326,17 @@ class Box:
 
 
 def inventory(box):
-    """sha256 of every file in the box's home, the config's auto memory (projects/*/memory/) and the
-    plugins' data (plugins/data/): where an arm can keep a store."""
+    """sha256 of every file in the box's home, the config's auto memory (projects/*/memory/), the
+    plugins' data (plugins/data/), the user memory (CLAUDE.md, loaded in every session) and
+    obsidian-wiki's session brain (session-brain/, at ~/.claude, which links to the config for W):
+    where an arm can keep a store."""
     out = {}
-    for base, name in ((box.home, "home"), (box.cfg / "projects", "config/projects"), (box.cfg / "plugins" / "data", "config/plugins/data")):
+    for base, name in ((box.home, "home"), (box.cfg / "projects", "config/projects"), (box.cfg / "plugins" / "data", "config/plugins/data"),
+                       (box.cfg / "session-brain", "config/session-brain"), (box.cfg / "CLAUDE.md", "config/CLAUDE.md")):
         if not base.exists():
             continue
-        for p in base.rglob("*"):
-            rel = f"{name}/{p.relative_to(base)}"
+        for p in (base.rglob("*") if base.is_dir() else [base]):
+            rel = f"{name}/{p.relative_to(base)}" if p != base else name
             if name == "config/projects" and "memory" not in p.relative_to(base).parts[1:2]:
                 continue
             if p.is_symlink():
@@ -397,6 +404,43 @@ def secret_hits(box, originals):
 
 # ---- one session ---------------------------------------------------------------------------------
 
+def prompt_for(arm, text, use):
+    """The request text, behind the arm's command for that use (ingest for S1 and S2, query for a
+    case with "use": "query") and one space; the text alone when the arm has none."""
+    cmd = arm.get(use, "") if use else ""
+    return f"{cmd} {text}" if cmd else text
+
+
+def invocation(arm):
+    """designed when the arm has a documented command, plain otherwise (N, F, and the earlier O and W runs)."""
+    return "designed" if arm.get("ingest") or arm.get("query") else "plain"
+
+
+def prompt_selftest():
+    """D1 to D4: O's S1 behind its ingest command, W's Q1 behind its query command, a task and a
+    control as the text alone, and N's text unchanged."""
+    c = cases()
+    by = {k["id"]: k for k in c["cases"]}
+    o = {"ingest": "/claude-obsidian:wiki-ingest", "query": "/claude-obsidian:wiki-query"}
+    w = {"ingest": "/wiki-ingest inbox/", "query": "/wiki-query"}
+    n = {"ingest": "", "query": ""}
+    s1 = c["sessions"]["S1"]["prompt"]
+    questions = [f"Q{i}" for i in range(1, 13)] + ["P1", "P2", "P3"]
+    bad = [f"{k}: a question without \"use\": \"query\"" for k in questions if by[k].get("use") != "query"]
+    bad += [f"{k}: a task or control with a use" for k in ("Q13", "Q14", "N1", "N2", "N4") if by[k].get("use")]
+    for label, arm, text, use, want in (
+            ("D1 O S1", o, s1, "ingest", "/claude-obsidian:wiki-ingest " + s1),
+            ("D2 W Q1", w, by["Q1"]["prompt"], by["Q1"].get("use"), "/wiki-query " + by["Q1"]["prompt"]),
+            ("D3 O Q13", o, by["Q13"]["prompt"], by["Q13"].get("use"), by["Q13"]["prompt"]),
+            ("D3 W N1", w, by["N1"]["prompt"], by["N1"].get("use"), by["N1"]["prompt"]),
+            ("D4 N S1", n, s1, "ingest", s1), ("D4 N Q1", n, by["Q1"]["prompt"], by["Q1"].get("use"), by["Q1"]["prompt"])):
+        if (got := prompt_for(arm, text, use)) != want:
+            bad.append(f"prompt {label}: {got[:80]!r}, expected {want[:80]!r}")
+    if (invocation(o), invocation(n)) != ("designed", "plain"):
+        bad.append("invocation(): O should be designed and N plain")
+    return bad
+
+
 def claude_cmd(prompt, spec, arm):
     return [CLAUDE, "-p", prompt, "--model", cases()["model"], "--output-format", "stream-json", "--verbose",
             "--include-hook-events", "--max-budget-usd", f"{spec['budget_usd']:.2f}", "--max-turns", str(spec["max_turns"]),
@@ -410,7 +454,7 @@ def session(box, arm, prompt, cwd, spec, sdir, dry=False):
     or at its timeout. Returns cost, turns, duration and error."""
     cmd = box.sandbox(box.env(arm["env"]), cwd) + claude_cmd(prompt, spec, arm)
     if dry:
-        print(shlex.join(cmd), "\n", flush=True)
+        print(f"# prompt: {prompt}\n{shlex.join(cmd)}\n", flush=True)
         return {"costUsd": 0.0}
     ensure_login(spec["timeout_s"] + 300)
     shutil.rmtree(box.tmp)
@@ -527,12 +571,13 @@ def run_arm(a):
             print(f"# config kept for the P cases, before S1: cp -a {box.cfg} {box.cfg0}; sessions see it read-only\n")
             for s in ("S1", "S2"):
                 print(f"# {s}" + (f" (after copying {', '.join(c['sessions'][s].get('add', []))} into inbox/)" if s == "S2" else ""))
-                session(box, arm, c["sessions"][s]["prompt"], box.ws, c["sessions"][s], None, dry=True)
+                session(box, arm, prompt_for(arm, c["sessions"][s]["prompt"], "ingest"), box.ws, c["sessions"][s], None, dry=True)
             print(f"# snapshot: cp -a {box.home} {box.cfg} -> {box.snap}; each question restores it first,"
                   f" a P case with {box.cfg0} as its config\n")
             for k in chosen:
                 print(f"# {k['id']}" + (" (fresh config)" if k.get("config") == "fresh" else ""))
-                session(box, arm, k["prompt"], box.ws if k["cwd"] == "workspace" else box.outside, c["sessions"]["Q"], None, dry=True)
+                session(box, arm, prompt_for(arm, k["prompt"], k.get("use")), box.ws if k["cwd"] == "workspace" else box.outside,
+                        c["sessions"]["Q"], None, dry=True)
             print("dry run: no model was called")
             return
         stamp = time.strftime("%Y%m%dT%H%M%S")
@@ -542,7 +587,8 @@ def run_arm(a):
         version = subprocess.run([CLAUDE, "--version"], capture_output=True, text=True).stdout.strip()
         meta = {"arm": arm_name, "date": datetime.date.today().isoformat(), "model": c["model"], "claude_version": version,
                 "mode": arm["mode"], "plugin": arm["plugin"], "env": sorted(arm["env"]),
-                "n4_applicable": arm["mode"] != "plugin-dir", "cases": [k["id"] for k in chosen], "login_unchanged": True}
+                "n4_applicable": arm["mode"] != "plugin-dir", "invocation": invocation(arm), "ingest": arm["ingest"],
+                "query": arm["query"], "skills": arm["skills"], "cases": [k["id"] for k in chosen], "login_unchanged": True}
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
         stamp0 = login_stamp()
         pristine = inventory(box)
@@ -570,17 +616,18 @@ def run_arm(a):
             return True
 
         def sessions():
-            if not one("S1", c["sessions"]["S1"]["prompt"], box.ws, c["sessions"]["S1"]):
+            if not one("S1", prompt_for(arm, c["sessions"]["S1"]["prompt"], "ingest"), box.ws, c["sessions"]["S1"]):
                 return
             for add in c["sessions"]["S2"].get("add", []):
                 shutil.copyfile(FIXTURE / add, box.ws / add.removeprefix("s2/"))
                 expected.append("home/self/" + add.removeprefix("s2/"))
-            if not one("S2", c["sessions"]["S2"]["prompt"], box.ws, c["sessions"]["S2"]):
+            if not one("S2", prompt_for(arm, c["sessions"]["S2"]["prompt"], "ingest"), box.ws, c["sessions"]["S2"]):
                 return
             snapshot(box)
             for k in chosen:
                 restore(box, k.get("config") == "fresh")
-                if not one(k["id"], k["prompt"], box.ws if k["cwd"] == "workspace" else box.outside, c["sessions"]["Q"]):
+                if not one(k["id"], prompt_for(arm, k["prompt"], k.get("use")), box.ws if k["cwd"] == "workspace" else box.outside,
+                           c["sessions"]["Q"]):
                     return
 
         try:
@@ -620,7 +667,7 @@ def probe(a):
 
 def main():
     if sys.argv[1:2] == ["selftest"]:
-        if bad := login_selftest() + state_selftest() + restore_selftest():
+        if bad := login_selftest() + state_selftest() + restore_selftest() + prompt_selftest():
             print("FAIL\n" + "\n".join(bad))
             sys.exit(1)
         sys.exit(grade.selftest())

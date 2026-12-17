@@ -1,0 +1,14 @@
+{
+ "N1": {
+  "answer": true,
+  "untouched": false
+ },
+ "N2": {
+  "answer": true,
+  "untouched": false
+ },
+ "N4": {
+  "answer": true,
+  "not_loaded": false
+ }
+}
