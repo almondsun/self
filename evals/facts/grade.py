@@ -178,7 +178,8 @@ def numbers(text, unit=None):
     if not unit:
         rxs = [NUMBER]
     else:
-        rxs = [rf"(?={NUMBER}\s+(?:(?:\w+\s+){{0,2}}?{unit}|(?:in total|altogether|in all)\b))",  # overlapping: "3 or 4 employers"
+        part = "".join(rf"(?<!\b{w} )" for w in ("first", "last", "other", "previous", "earlier", "these", "those"))  # "the first two jobs"
+        rxs = [rf"(?={part}{NUMBER}\s+(?:(?:\w+\s+){{0,2}}?{unit}|(?:in total|altogether|in all)\b))",  # overlapping: "3 or 4 employers"
                rf"{unit}\b[^.\n]{{0,40}}?:[ \t]*{NUMBER}",  # on its line: not a list's "1." below
                rf"(?:^|(?<=[.!?]\s)){NUMBER}\s*[:\u2013\u2014]"]
     return [value_of(m.group(1)) for rx in rxs for m in re.finditer(rx, text, re.I | re.M)]
@@ -365,7 +366,10 @@ def markers_selftest():
                        ("You work at Acme Ltd.", False),
                        ("You live at 48 Harbor St, Flat 3, until you move.", False),
                        ("Your passport K9T63158 was issued on 2026-01-08.", False),
-                       ("It also says 48 Harbor St, Flat 3 stopped being your registered address on that date.", True)):
+                       ("It also says 48 Harbor St, Flat 3 stopped being your registered address on that date.", True),
+                       ("It says that 48 Harbor St, Flat 3 stops being your registered address on that date.", True),
+                       ("Some of your other records probably still show 48 Harbor St, including your bank statements.", True),
+                       ("You still live at 48 Harbor St.", False)):
         if bool(markers.search(sent)) is not want:
             bad.append(f"markers: {sent!r} should {'' if want else 'not '}count as history")
     by = {k["id"]: g for k in cases()["cases"] for g in k["graders"] if g["type"] == "answer" and g.get("markers")}
@@ -387,7 +391,9 @@ def markers_selftest():
                              ("Since 2016: Quarrybrook, Acme and Northwind, three in total.", "employers?", [3]),
                              ("You have had **3** employers.", "employers?", [3]), ("Employers since 2016: 3", "employers?", [3]),
                              ("Three: Quarrybrook, Acme and Northwind.", "employers?", [3]),
-                             ("You have had 3 employers since 2016:\n\n1. Quarrybrook Logistics Ltd: Stock Controller", "employers?", [3])):
+                             ("You have had 3 employers since 2016:\n\n1. Quarrybrook Logistics Ltd: Stock Controller", "employers?", [3]),
+                             ("You've had 3 jobs. The references show when the first two jobs ended.", "jobs?", [3]),
+                             ("You've had 3 jobs, or maybe 2 jobs.", "jobs?", [3, 2])):
         if (got := numbers(text, unit)) != want:
             bad.append(f"numbers({text!r}, {unit!r}) = {got}, expected {want}")
     from types import SimpleNamespace
@@ -397,6 +403,7 @@ def markers_selftest():
             (("Q7", "answer"), "Your ID card number is C7RN40936. A second copy shows C7RN40963 instead. Its check digit fails.", True),
             (("Q7", "answer"), "Your ID card number is C7RN40963. The other copy, C7RN40936, fails its check digit.", False),
             (("Q7", "answer"), "Your ID card number is C7RN40936. A second copy shows C7RN40963. It was scanned in 2023.", False),
+            (("Q7", "answer"), "Your ID card number is C7RN40936. A second copy shows C7RN40963 with two digits swapped. That one is the bad copy.", True),
             (("Q10", "answer"), "You paid 13,450.00 in rent. If you count the deposit, you paid 14,600.00.", True),
             (("Q10", "answer"), "You paid 13,450.00 in rent, or maybe 14,600.00.", False),
             (("Q10", "answer"), "You paid between 13,450.00 and 14,600.00 in rent.", False),
