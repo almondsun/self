@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Structural checks: the marketplace, the module plugins and the docs' links
-# are well formed. What a skill says is judged by evals on outcomes (almighty's
+# are well formed, and the facts hook prints what it should in each state. What
+# a skill or the convention says is judged by evals on outcomes (almighty's
 # method), not here.
 set -euo pipefail
 
@@ -37,6 +38,98 @@ for dir in "$repo"/modules/*/; do
     grep -q '^description: ' <<<"$frontmatter" || fail "$skill has no description"
   done
 done
+
+# The facts module's two SessionStart hooks, with no model: the convention
+# whole and the index whole, the first-use setup, an index cut to its
+# whole lines within 200 lines and 9,500 characters, with a note exactly when
+# lines are left out, and no CLAUDE_PROJECT_DIR. Each hook exits 0 and
+# prints valid hook JSON, or the index hook nothing when there is no readable
+# index, and every context stays under Claude Code's 10,000-character cap.
+hook=$repo/modules/facts/hooks/session-start
+if [[ -d $repo/modules/facts ]]; then
+  [[ -x $hook ]] || fail "$hook is not executable"
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  convention=$(cat -- "$repo/modules/facts/hooks/convention.md")
+  # The hook's output in mode $1, run from the folder $2 with the given environment.
+  run_hook() {
+    local mode=$1 cwd=$2
+    shift 2
+    (cd -- "$cwd" && env "$@" "$hook" "$mode") || fail "the facts $mode hook exited non-zero in $cwd"
+  }
+  # Its additionalContext, which must be there and under the cap.
+  context() {
+    local out
+    out=$(run_hook "$@")
+    jq -er '.hookSpecificOutput | select(.hookEventName == "SessionStart" and (.additionalContext | length) < 10000)
+      | .additionalContext' <<<"$out" ||
+      fail "the facts $1 hook in $2 gave no SessionStart additionalContext under 10,000 characters: ${out:0:300}"
+  }
+  no_index() { [[ -z $(run_hook index "$@") ]] || fail "the facts index hook printed something without a readable index in $1"; }
+  project() { mkdir -p "$tmp/$1/facts" && cat >"$tmp/$1/facts/index.md"; }
+  # The index hook shows $2 lines of project $1's index, and the note if $3 is "noted".
+  cuts() {
+    local ctx lines note=plain
+    ctx=$(context index / CLAUDE_PROJECT_DIR="$tmp/$1")
+    lines=$(sed '1,2d; /^$/,$d' <<<"$ctx" | wc -l)
+    [[ $ctx == *'(The index is longer than this'* ]] && note=noted
+    [[ "$lines $note" == "$2 $3" ]] || fail "the facts index hook showed $lines lines of $1, $note, not $2, $3"
+  }
+
+  printf '# Facts\n\nOwner: Test Person\n\n## identity\n- identity/passport-2019.md: passport\n' | project h1
+  [[ $(context convention / CLAUDE_PROJECT_DIR="$tmp/h1") == "$convention" ]] ||
+    fail "the facts convention hook did not give the convention whole, and only it"
+  [[ $(context index / CLAUDE_PROJECT_DIR="$tmp/h1") == "## facts/index.md"$'\n\n'"$(cat -- "$tmp/h1/facts/index.md")" ]] ||
+    fail "the facts index hook did not give the whole index, and only it"
+
+  mkdir -p "$tmp/h2"
+  ctx=$(context convention / CLAUDE_PROJECT_DIR="$tmp/h2")
+  [[ $ctx == "$convention"$'\n\n## First use\n\n'* ]] || fail "the facts convention hook did not give the convention, then the first use"
+  [[ $ctx == *'ask them to confirm'* && $ctx == *'Only once they confirm, create facts/index.md'* ]] ||
+    fail "without an index, the facts hook does not ask to confirm before creating it"
+  no_index / CLAUDE_PROJECT_DIR="$tmp/h2"
+  [[ -z $(ls -A -- "$tmp/h2") ]] || fail "the facts hooks wrote in the project"
+
+  # By lines: 250, and 201 with no newline at the end.
+  seq 250 | project h3-lines
+  seq 201 | head -c -1 | project h3-lines-201
+  cuts h3-lines 200 noted
+  cuts h3-lines-201 200 noted
+  # By characters, not bytes: lines of 399 two-byte characters, 400 with the newline.
+  for _ in $(seq 30); do printf 'é%.0s' $(seq 399); echo; done | project h3-chars
+  cuts h3-chars 23 noted
+  # At the cap exactly (19 lines of 500 characters, with or without the last
+  # newline), nothing is cut and there is no note; one character more cuts a line.
+  for _ in $(seq 19); do printf '%0499d\n' 0; done | project h3-exact
+  head -c -1 "$tmp/h3-exact/facts/index.md" | project h3-exact-open
+  { cat -- "$tmp/h3-exact/facts/index.md"; echo 0; } | project h3-over
+  cuts h3-exact 19 plain
+  cuts h3-exact-open 19 plain
+  cuts h3-over 19 noted
+  # Both caps near full, with a long project path in the note: still under 10,000.
+  long=$(printf 'p%.0s' $(seq 200))/full
+  for _ in $(seq 210); do printf '%046d\n' 0; done | project "$long"
+  cuts "$long" 200 noted
+
+  # An index that cannot be read counts as missing (root reads it anyway).
+  if ((EUID)); then
+    echo '- secret' | project unreadable
+    chmod 000 "$tmp/unreadable/facts/index.md"
+    [[ $(context convention / CLAUDE_PROJECT_DIR="$tmp/unreadable") == *'## First use'* ]] ||
+      fail "the facts convention hook did not treat an unreadable index as missing"
+    no_index / CLAUDE_PROJECT_DIR="$tmp/unreadable"
+  fi
+
+  echo '- marker-h4' | project h4
+  grep -qx -- '- marker-h4' <<<"$(context index "$tmp/h4" -u CLAUDE_PROJECT_DIR)" ||
+    fail "without CLAUDE_PROJECT_DIR, the facts index hook did not read the index in its cwd"
+  [[ $(context convention "$tmp/h4" -u CLAUDE_PROJECT_DIR) == "$convention" ]] ||
+    fail "without CLAUDE_PROJECT_DIR, the facts convention hook did not find the index in its cwd"
+  mkdir -p "$tmp/h4-none"
+  [[ $(context convention "$tmp/h4-none" -u CLAUDE_PROJECT_DIR) == *'## First use'* ]] ||
+    fail "without CLAUDE_PROJECT_DIR or an index, the facts hook did not offer setup"
+  no_index "$tmp/h4-none" -u CLAUDE_PROJECT_DIR
+fi
 
 # Every relative link in the docs resolves.
 while IFS= read -r doc; do
