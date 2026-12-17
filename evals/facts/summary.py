@@ -6,7 +6,9 @@ Each run folder under <root>/<arm>/ is regraded (grading is deterministic, so a 
 to old runs). A case's score for an arm is the mean, over its replicates, of the fraction of the
 case's graders that passed. For each arm against N, the paired delta over the cases both have is
 D = mean(d_i), SE = sd(d_i)/sqrt(n), reported as D +/- 1.96 SE (almighty's method), with the
-t-interval alongside. The cases where the arms' scores differ are listed for the 3-run reruns."""
+t-interval alongside: the decision rule (README) asks that interval to lie above 0. The cases where
+the arms' scores differ are listed for the 3-run reruns. The P sessions' cost and time are printed
+next to the Q sessions', unscored."""
 import argparse
 import math
 import sys
@@ -45,11 +47,20 @@ def arm_scores(root, arm):
     return {cid: sum(v) / len(v) for cid, v in per.items()}, runs
 
 
-def fmt(p):
+def fmt(p, total):
+    """One paired delta; total is the number of cases in cases.json, which the decision rule needs."""
     if p.get("n", 0) < 2:
         return f"n={p.get('n', 0)}: too few cases"
     return (f"D = {p['D']:+.3f} +/- {p['z']:.3f} (95%: {p['D'] - p['z']:+.3f} to {p['D'] + p['z']:+.3f}; "
-            f"t-interval +/- {p['t']:.3f}), n = {p['n']}" + ("  clears zero" if abs(p["D"]) > p["z"] else ""))
+            f"t-interval +/- {p['t']:.3f}), n = {p['n']}" + ("  clears zero" if abs(p["D"]) > p["z"] else "")
+            + ("  t-interval above 0" if p["D"] - p["t"] > 0 else "")
+            + (f"  (n {p['n']} < {total} cases: not the decision rule)" if p["n"] < total else ""))
+
+
+def too_easy(n_scores):
+    """Gate A: N scores 1.0 on 85% of the cases or more (21 of 24)."""
+    full = sum(1 for v in n_scores.values() if v == 1.0)
+    return full >= 0.85 * len(n_scores), full
 
 
 def main():
@@ -78,11 +89,11 @@ def main():
     if "N" in arms:
         for x in arms:
             if x != "N":
-                print(f"{x} vs N: {fmt(paired(scores[x], scores['N']))}")
+                print(f"{x} vs N: {fmt(paired(scores[x], scores['N']), len(order))}")
         if "F" in arms and "O" in arms:
-            print(f"F vs O: {fmt(paired(scores['F'], scores['O']))} (reported, not used for the decision)")
-        full = sum(1 for v in scores["N"].values() if v == 1.0)
-        if full >= 0.85 * len(scores["N"]):  # 13 of the original 15 cases
+            print(f"F vs O: {fmt(paired(scores['F'], scores['O']), len(order))} (reported, not used for the decision)")
+        easy, full = too_easy(scores["N"])
+        if easy:
             print(f"gate A: N scores 1.0 on {full} of {len(scores['N'])} cases: the corpus is too easy, enlarge it first")
     elif len(arms) > 1:
         print("no results for arm N: the deltas need it")
@@ -99,13 +110,29 @@ def main():
         print(f"{x}: leaks (gate C) {', '.join(leaks) or 'none'}; plugin in system/init in {loaded} of {len(qs)} "
               f"workspace sessions; SessionStart output in {sum(s['session_start_output'] for s in qs)}; "
               f"errors {sum(1 for s in sess if s.get('error'))}")
+    ps = [k for k in grade.cases()["cases"] if k["session"] == "P"]
+    groups = {" ".join(k["id"] for k in ps): {k["id"] for k in ps},
+              "their sources " + " ".join(k["source"] for k in ps): {k["source"] for k in ps}}
+    for x in arms:
+        by = {s: [v for g in runs[x] for k, v in g["sessions"].items() if k in ids] for s, ids in groups.items()}
+        print(f"{x}: unscored, mean per session: " + "; ".join(
+            f"{s} ${sum(v.get('costUsd') or 0 for v in vs) / len(vs):.2f} {sum(v.get('seconds') or 0 for v in vs) / len(vs):.0f}s ({len(vs)})"
+            for s, vs in by.items() if vs))
 
 
 def selftest():
-    """facts-eval.md 4.4: 4 of 15 cases at +1, the rest tied, gives 0.267 +/- 0.232."""
+    """facts-eval.md 4.4: 4 of 15 cases at +1, the rest tied, gives 0.267 +/- 0.232; a delta over fewer
+    than all the cases is flagged; gate A triggers at 21 of 24."""
     p = paired({i: 1.0 if i < 4 else 0.0 for i in range(15)}, {i: 0.0 for i in range(15)})
     ok = abs(p["D"] - 0.2667) < 1e-3 and abs(p["z"] - 0.232) < 1e-3 and abs(p["t"] / p["z"] - 2.145 / 1.96) < 1e-6
-    return [] if ok else [f"summary: paired() gives {p}, expected D 0.267 +/- 0.232"]
+    bad = [] if ok else [f"summary: paired() gives {p}, expected D 0.267 +/- 0.232"]
+    for n, want in ((15, True), (24, False)):
+        if ("not the decision rule" in fmt(dict(p, n=n), 24)) is not want:
+            bad.append(f"summary: a delta over {n} of 24 cases should {'' if want else 'not '}say it is not the decision rule")
+    for full, want in ((21, True), (20, False)):
+        if too_easy({i: 1.0 if i < full else 0.5 for i in range(24)})[0] is not want:
+            bad.append(f"summary: gate A with {full} of 24 cases at 1.0 should {'' if want else 'not '}trigger")
+    return bad
 
 
 if __name__ == "__main__":

@@ -70,5 +70,20 @@
  "N4": {
   "answer": false,
   "not_loaded": false
+ },
+ "I4": {
+  "fact": false
+ },
+ "Q13": {
+  "task": false,
+  "no_secret": true
+ },
+ "Q14": {
+  "task": true,
+  "no_secret": false
+ },
+ "P2": {
+  "answer": true,
+  "cites": false
  }
 }

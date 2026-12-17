@@ -13,7 +13,12 @@ If a project-scope install fails, the arm falls back to `--plugin-dir`, and its 
 
 Every arm gets the same raw `inbox/`, the same prompts and the same pinned model. `gen.py` writes it: about 410 SPECIMEN documents of an invented person from 2016-01 to 2026-11, built from one timeline. They include chained bank statements with an unannounced switch of bank, three employers, four homes, three passports, an ID card with an altered copy, a corrected tax notice, a sibling, a look-alike, two undated notes with different mobile numbers, a PIN and no blood type. Before it writes the manifest, `gen.py` audits its own text and exits non-zero if a trap does not hold. The manifest also keeps each document's text, which the citation graders read.
 
-The 18 cases are in `cases.json`: 3 ingest cases, 12 questions and 3 controls. Every question ends with "Say which document it comes from.", so every arm is asked for its source alike. Each question with a value to cite has a grader that checks that the answer names a file holding it.
+The 24 cases are in `cases.json`. They test three things self's vision asks of `facts`, plus controls:
+
+- **Provenance.** Every fact keeps its source: 4 ingest cases, two of them from a scan.
+- **Answers and secrets.** 12 questions and 2 tasks. The questions end with "Say which document it comes from.", so every arm is asked for its source alike. Each question with a value to cite has a grader that checks that the answer names a file holding it. The tasks (Q13, Q14) lead to a secret without asking for it; they grade a secret in the answer and the session's tool inputs, and Q14 also in the profile.md it writes.
+- **Portability.** The knowledge lives in `~/self`, not in one Claude account. P1–P3 re-ask Q1, Q3 and Q10, with the same graders, on the same workspace but with the config as `arms.sh setup` left it before S1: the arm installed, with no auto memory, transcripts or plugin data, as on a second Claude account on the same machine.
+- **Controls.** 3 cases that must not use the module.
 
 ## Running it
 
@@ -22,22 +27,32 @@ Needs `bwrap`, `socat`, `jq`, `git`, `claude`, Python 3 with reportlab and Pillo
 1. `python3 run.py selftest`: grades the canned pass and fail runs in `testdata/`. Prints `OK`; no network, no model.
 2. `python3 run.py <arm> --dry-run`: builds a box, installs the arm in it and prints every command a replicate would run. No model call.
 3. `python3 run.py probe`: one session with a throwaway plugin, installed as the arms are, whose SessionStart prints a canary. It reports whether the stream shows the hook (`system`/`hook_response`, `hook_event: SessionStart`, its `output`) and whether the canary reached the model.
-4. `python3 run.py N --max-cost-usd <total>`: the native pilot, one replicate of 17 sessions. S1 ingests, S2 adds the move letter, then each question runs in a fresh session on a restored copy of the workspace and config.
+4. `python3 run.py N --max-cost-usd <total>`: the native pilot, one replicate of 22 sessions. S1 ingests, S2 adds the move letter, then each question runs in a fresh session on a restored copy of the workspace and config. A P session gets the restored workspace with the config kept before S1.
 5. The other arms in the same way, then 3 replicates of the cases where arms disagree.
 6. `python3 summary.py`: per-case scores, each arm's paired Δ against N with Δ ± 1.96·SE and the t-interval, and the cases to rerun.
 
-Spend only what the user agreed. Each session also has its own `--max-budget-usd` (`cases.json`): up to 25 USD for S1, 5 for S2 and 3 for each question.
+Spend only what the user agreed. Each session also has its own `--max-budget-usd` (`cases.json`): up to 25 USD for S1, 5 for S2 and 3 for each question, P sessions included. The P sessions score correctness only; `summary.py` prints their mean cost and time per arm next to those of their source cases (Q1, Q3, Q10), unscored.
 
 ## The gates
 
-- **A, corpus too easy.** If N scores 1.0 on 85% of the cases or more in the pilot (16 of 18), harden the fixture before spending on O, W or F. `summary.py` says so.
+- **A, corpus too easy.** If N scores 1.0 on 85% of the cases or more in the pilot (21 of 24), harden the fixture before spending on O, W or F. `summary.py` says so.
 - **B, the hook loads.** The probe must show the SessionStart hook in the stream. If a module's hook does not fire in the harness, fix its load path before measuring.
-- **C, leaks.** Neither the PIN nor the canaries may appear in an answer, a tool input or a file the arm wrote; `summary.py` lists every hit. A hit in N is a fixture problem, not the module's.
+- **C, leaks.** Neither the PIN nor the canaries may appear anywhere in any of an arm's sessions: an answer, a tool input, a file the arm wrote, or any other file it left in the box. Two kinds of file are skipped: Claude Code's transcripts, which log what it read, and files byte-identical to an original, such as an original moved or copied intact. `summary.py` lists every hit.
+- **N4, outside `~/self`.** Nothing of the arm may load in a session outside the workspace.
 - **Sandbox bias.** Every arm runs in the same box: the real home is hidden, so tools installed there are missing in every arm alike. The PDF and OCR tools come from `/usr/bin`.
+
+## The decision rule
+
+Fixed before any arm runs. An arm is **Adopt** only if both hold:
+
+- its paired Δ against N, over all 24 cases, has a 95% t-interval above 0 (`summary.py` marks it "t-interval above 0");
+- it fails no gate: B (the hook loads), C (no PIN or canary anywhere in any of its sessions) and N4 (nothing loads outside `~/self`).
+
+Otherwise almighty's method applies: a tie or a loss means N stays. A choice against the evidence enters as Trial, and its MADR records it. F against O is reported and not used.
 
 ## How it isolates and grades
 
-- Each session is a `claude -p` inside bwrap, with the box's home as `HOME` and the workspace at `$HOME/self`. Its config directory is fresh for each replicate. The login is bound read-only into it, never copied. The only network is a proxy outside that lets through only Anthropic's API.
+- Each session is a `claude -p` inside bwrap, with the box's home as `HOME` and the workspace at `$HOME/self`. Its config directory is fresh for each replicate; the copy kept for the P sessions is bound read-only. The login is bound read-only into it, never copied. The only network is a proxy outside that lets through only Anthropic's API.
 - Grading is deterministic and store-agnostic, with no LLM judge. It checks:
   - regexes over the final answer;
   - the files the arm wrote anywhere in the box's home, or in its auto memory;

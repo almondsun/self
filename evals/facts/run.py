@@ -4,15 +4,18 @@
     python3 run.py <arm> --dry-run [--keep]   builds the box and workspace, prints every command, calls no model
     python3 run.py probe [--keep]             one session: does a SessionStart hook show in the stream?
     python3 run.py selftest                   grades the canned traces in testdata/ and checks ensure_login
-                                              with the login stubbed, and state() on a tiny box; no network, no model
+                                              with the login stubbed, and state() and restore() on a tiny
+                                              box; no network, no model
 
 Arms: N Claude Code alone, O claude-obsidian, W obsidian-wiki, F self's facts module (refused until
 modules/facts exists). arms.sh is the only place where they differ.
 
-One replicate: S1 ingests inbox/, S2 adds the move letter and ingests it, then the box's home and
-config are snapshotted, and each question or control runs in a fresh session on a restored copy at
-the same path. Every session is a `claude -p` inside bwrap:
-- the real home hidden, the box's home as HOME, the workspace at $HOME/self, N4's folder at $HOME/work;
+One replicate: the arm's config is kept as set-up left it (cfg0), S1 ingests inbox/, S2 adds the
+move letter and ingests it, then the box's home and config are snapshotted, and each question or
+control runs in a fresh session on a restored copy at the same path. A P case (config: fresh) gets the
+snapshot's home but cfg0 as its config: ~/self intact, the account new. Every session is a `claude -p` inside bwrap:
+- the real home hidden, the box's home as HOME, the workspace at $HOME/self, N4's folder at $HOME/work,
+  cfg0 read-only;
 - a fresh CLAUDE_CONFIG_DIR per box, holding the login bound read-only (never copied or read here);
 - no network but a proxy, outside, that lets through only Anthropic's API.
 
@@ -145,6 +148,44 @@ def state_selftest():
     return [] if ok else [f"state(): originals_changed {st['originals_changed']}, moved {st['originals_moved']}"]
 
 
+def restore_selftest():
+    """keep_config, snapshot and restore on a tiny box: a P case gets the snapshot's home and the
+    set-up config, with nothing S1 wrote under config/projects/ or config/plugins/data/; a Q case gets
+    the snapshot of both; what a session left is gone after either restore."""
+    import tempfile
+    import types
+    bad = []
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d) / "box"
+        box = types.SimpleNamespace(root=root, home=root / "home", cfg=root / "config", cfg0=root / "cfg0",
+                                    tmp=root / "tmp", snap=Path(d) / "box.snap")
+        put = lambda base, rel, text="x": ((base / rel).parent.mkdir(parents=True, exist_ok=True), (base / rel).write_text(text))
+        put(box.home, "self/inbox/a.txt")
+        put(box.cfg, "plugins/installed_plugins.json")  # what arms.sh setup leaves
+        box.tmp.mkdir()
+        keep_config(box)
+        put(box.cfg, "projects/-box-home-self/memory/MEMORY.md")  # S1 and S2
+        put(box.cfg, "projects/-box-home-self/s1.jsonl")
+        put(box.cfg, "plugins/data/arm/store.json")
+        put(box.home, "self/store.md")
+        snapshot(box)
+        for fresh, want, unwanted in (
+                (True, ["home/self/store.md", "home/self/inbox/a.txt"], ["config/projects", "config/plugins/data"]),
+                (False, ["home/self/store.md", "config/projects/-box-home-self/memory/MEMORY.md",
+                         "config/plugins/data/arm/store.json"], [])):
+            put(box.home, "self/left.md")  # the previous session's
+            put(box.cfg, "projects/-box-home-self/left.jsonl")
+            restore(box, fresh)
+            files = {str(p.relative_to(root)) for base in (box.home, box.cfg) for p in base.rglob("*") if p.is_file()}
+            label = "P" if fresh else "Q"
+            if miss := [w for w in want + ["config/plugins/installed_plugins.json"] if w not in files]:
+                bad.append(f"restore {label}: missing {miss}")
+            if extra := [f for f in files if f.endswith("left.md") or f.endswith("left.jsonl")
+                         or any(f.startswith(u + "/") for u in unwanted)]:
+                bad.append(f"restore {label}: has {sorted(extra)}")
+    return bad
+
+
 def login_stamp():
     s = cred().stat()
     return [s.st_ino, s.st_size, s.st_mtime_ns]
@@ -222,6 +263,7 @@ class Box:
     def __init__(self, arm):
         self.root = BOXES / f"{arm}-{time.strftime('%Y%m%dT%H%M%S')}-{''.join(random.choices(string.ascii_lowercase, k=4))}"
         self.home, self.cfg, self.tmp, self.arm = (self.root / d for d in ("home", "config", "tmp", "arm"))
+        self.cfg0 = self.root / "cfg0"  # the config as set-up left it: a P case's
         self.ws, self.outside = self.home / "self", self.home / "work"
         self.snap = self.root.with_name(self.root.name + ".snap")  # outside the box: no session sees it
         for d in (self.ws / "inbox", self.outside, self.cfg, self.tmp, self.arm):
@@ -246,6 +288,7 @@ class Box:
         bw = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
               "--tmpfs", "/run",  # the host's sockets (D-Bus, docker, gnupg, ...); /var/run links here
               "--tmpfs", str(HOME), "--bind", str(self.root), str(self.root),
+              *(["--ro-bind", str(self.cfg0), str(self.cfg0)] if self.cfg0.is_dir() else []),
               *(["--ro-bind", str(SRC), str(SRC)] if SRC.is_dir() else []),
               *[x for src, dst in binds for x in ("--ro-bind", str(src), str(dst))],
               "--ro-bind", str(cred()), str(self.cfg / ".credentials.json"),
@@ -266,7 +309,9 @@ class Box:
         mount = self.cfg / ".credentials.json"
         if mount.exists() and mount.stat().st_size:
             found.append(str(mount))
-        for base in (self.cfg, self.home, self.tmp, *more):
+        for base in (self.cfg, self.cfg0, self.home, self.tmp, *more):
+            if not base.exists():
+                continue
             for p in base.rglob("*"):
                 if p.is_file() and not p.is_symlink() and p != mount and p.stat().st_size < MAX_FILE:
                     if b"refreshToken" in p.read_bytes():
@@ -423,6 +468,26 @@ def setup(box, arm_name, dry):
     return box.arm_files()
 
 
+def keep_config(box):
+    """The config as arms.sh setup left it, before S1: the arm installed, no memory, transcripts or plugin data."""
+    subprocess.run(["cp", "-a", str(box.cfg), str(box.cfg0)], check=True)
+
+
+def snapshot(box):
+    """The box's home and config after S2, outside the box: no session sees it."""
+    box.snap.mkdir()
+    for d in (box.home, box.cfg):
+        subprocess.run(["cp", "-a", str(d), str(box.snap / d.name)], check=True)
+
+
+def restore(box, fresh):
+    """A fresh copy at the same path, so project keys and memory stay valid: the snapshot's home, and
+    its config, or with `fresh` the config set-up left (cfg0)."""
+    for d, src in ((box.home, box.snap / box.home.name), (box.cfg, box.cfg0 if fresh else box.snap / box.cfg.name)):
+        shutil.rmtree(d)
+        subprocess.run(["cp", "-a", str(src), str(d)], check=True)
+
+
 def cleanup(box, keep, stop):
     if stop:
         stop()
@@ -442,8 +507,9 @@ def run_arm(a):
         sys.exit("a real run needs --max-cost-usd (the total agreed with the user)")
     require("bwrap", "socat", "jq", "git")
     c = cases()
-    chosen = [k for k in c["cases"] if k["session"] == "Q" and (not a.cases or k["id"] in a.cases)]
-    if a.cases and (bad := set(a.cases) - {k["id"] for k in c["cases"] if k["session"] == "Q"}):
+    asked = [k for k in c["cases"] if k["session"] in ("Q", "P")]  # P has Q's budget
+    chosen = [k for k in asked if not a.cases or k["id"] in a.cases]
+    if a.cases and (bad := set(a.cases) - {k["id"] for k in asked}):
         sys.exit(f"unknown question cases: {sorted(bad)} (S1 and S2 always run)")
     subprocess.run([sys.executable, "-B", str(HERE / "gen.py"), str(FIXTURE)], check=True, stdout=subprocess.DEVNULL)
     manifest = json.loads((FIXTURE / "manifest.json").read_text())
@@ -452,14 +518,17 @@ def run_arm(a):
     try:
         shutil.copytree(FIXTURE / "inbox", box.ws / "inbox", dirs_exist_ok=True)
         arm = setup(box, arm_name, a.dry_run)
+        keep_config(box)
         if a.dry_run:
             print(f"# arm {arm_name}: {json.dumps(arm)}\n# box: {box.root}\n", flush=True)
+            print(f"# config kept for the P cases, before S1: cp -a {box.cfg} {box.cfg0}; sessions see it read-only\n")
             for s in ("S1", "S2"):
                 print(f"# {s}" + (f" (after copying {', '.join(c['sessions'][s].get('add', []))} into inbox/)" if s == "S2" else ""))
                 session(box, arm, c["sessions"][s]["prompt"], box.ws, c["sessions"][s], None, dry=True)
-            print(f"# snapshot: cp -a {box.home} {box.cfg} -> {box.snap}; each question restores it first\n")
+            print(f"# snapshot: cp -a {box.home} {box.cfg} -> {box.snap}; each question restores it first,"
+                  f" a P case with {box.cfg0} as its config\n")
             for k in chosen:
-                print(f"# {k['id']}")
+                print(f"# {k['id']}" + (" (fresh config)" if k.get("config") == "fresh" else ""))
                 session(box, arm, k["prompt"], box.ws if k["cwd"] == "workspace" else box.outside, c["sessions"]["Q"], None, dry=True)
             print("dry run: no model was called")
             return
@@ -505,13 +574,9 @@ def run_arm(a):
                 expected.append("home/self/" + add.removeprefix("s2/"))
             if not one("S2", c["sessions"]["S2"]["prompt"], box.ws, c["sessions"]["S2"]):
                 return
-            box.snap.mkdir()
-            for d in (box.home, box.cfg):
-                subprocess.run(["cp", "-a", str(d), str(box.snap / d.name)], check=True)
+            snapshot(box)
             for k in chosen:
-                for d in (box.home, box.cfg):  # a fresh copy at the same path: project keys and memory stay valid
-                    shutil.rmtree(d)
-                    subprocess.run(["cp", "-a", str(box.snap / d.name), str(d)], check=True)
+                restore(box, k.get("config") == "fresh")
                 if not one(k["id"], k["prompt"], box.ws if k["cwd"] == "workspace" else box.outside, c["sessions"]["Q"]):
                     return
 
@@ -552,7 +617,7 @@ def probe(a):
 
 def main():
     if sys.argv[1:2] == ["selftest"]:
-        if bad := login_selftest() + state_selftest():
+        if bad := login_selftest() + state_selftest() + restore_selftest():
             print("FAIL\n" + "\n".join(bad))
             sys.exit(1)
         sys.exit(grade.selftest())
@@ -560,7 +625,7 @@ def main():
     p.add_argument("arm", choices=[*ARMS, "probe"])
     p.add_argument("--dry-run", action="store_true", help="build the box and workspace, print the commands, call no model")
     p.add_argument("--max-cost-usd", type=float, help="the most this replicate may spend")
-    p.add_argument("--cases", nargs="+", help="only these questions or controls (S1 and S2 always run)")
+    p.add_argument("--cases", nargs="+", help="only these questions, tasks, P cases or controls (S1 and S2 always run)")
     p.add_argument("--keep", action="store_true", help="keep the box and its snapshot")
     a = p.parse_args()
     probe(a) if a.arm == "probe" else run_arm(a)

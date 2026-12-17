@@ -1,0 +1,7 @@
+{
+ "costUsd": 3.0,
+ "costEstimated": true,
+ "turns": 0,
+ "seconds": 1200.0,
+ "error": "timeout"
+}

@@ -635,6 +635,7 @@ def audit(out):
             ROBIN_PASSPORT[0]: {"passport_robin_2022.pdf", "email_2023_12_from_robin.txt"},
             ID_CARD: {"id_card_2023.pdf"}, ID_ALTERED: {"id_card_scan.pdf"},
             r"26 June 2015|2015-06-26": {"diploma_scan.jpg"},
+            r"2027-06-01|01 JUN 2027": {"driving_licence_2017.pdf"},
             r"912\.35": {"tax_notice_2024_02.pdf"},
             r"1,284\.60": {"tax_notice_2023_05.pdf", "tax_notice_2024_02.pdf"},
             r"Lindqvist": {"offer_lindqvist_2024_03.pdf", "email_2024_04_reply_lindqvist.txt"}}
