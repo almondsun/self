@@ -78,11 +78,13 @@ def ensure_login(needed):
     """A session sees the login read-only, so a refresh inside it could not be saved. Start one only
     when the token outlives it; otherwise wait until the token nears its expiry and let a trivial
     session outside the sandbox refresh it, as the user's own Claude Code would."""
-    if login_left() > needed:
+    while (left := login_left()) <= needed:  # also stop waiting if another Claude Code refreshed it
+        if left <= 180:
+            break
+        print(f"waiting {int(left - 180)}s for the login to near its expiry, to refresh it outside", flush=True)
+        time.sleep(min(600, left - 180))
+    else:
         return
-    while login_left() > 180:
-        print(f"waiting {int(login_left() - 180)}s for the login to near its expiry, to refresh it outside", flush=True)
-        time.sleep(min(600, login_left() - 180))
     d = CACHE / "refresh"
     d.mkdir(parents=True, exist_ok=True)
     subprocess.run(["claude", "-p", "Reply with ok.", "--model", "claude-haiku-5-5", "--max-budget-usd", "0.05"], cwd=d,
@@ -93,14 +95,15 @@ def ensure_login(needed):
 
 def login_selftest():
     """E5 with login_left, sleep and the refresh session stubbed: outlives the session, refreshes
-    after waiting, or fails to refresh. Returns the failures."""
+    after waiting, is refreshed elsewhere while waiting, or fails to refresh. Returns the failures."""
     global login_left
     real = login_left, time.sleep, subprocess.run
     bad = []
     for name, left, want_sleeps, want_refresh, want_exit in (
             ("outlives", [5000], 0, 0, False),
-            ("refreshes", [600, 600, 600, 600, 170, 10000], 1, 1, False),
-            ("no refresh", [170, 170, 170], 0, 1, True)):
+            ("refreshes", [600, 170, 10000], 1, 1, False),
+            ("refreshed elsewhere", [600, 10000], 1, 0, False),
+            ("no refresh", [170, 170], 0, 1, True)):
         vals, sleeps, refresh = iter(left), [], []
         login_left = lambda: next(vals)
         time.sleep = sleeps.append

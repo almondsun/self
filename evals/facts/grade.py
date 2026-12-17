@@ -11,14 +11,16 @@ the tool inputs, the written files and the originals' state, whatever store the 
 Grader types (cases.json):
 - answer: every `match` regex matches the final answer, no `not` regex does, and each `not_asserted`
   value appears only in sentences that mark it as history or as someone else's (the shared `markers`,
-  plus the grader's own: "now" for an as-of question, "the copy fails its check digit", "originally");
+  plus the grader's own: "now" for an as-of question, "the copy fails its check digit", "originally"),
+  in that sentence, or with `next_sentence` in the next one if that one does not give the answer too;
 - cites: the answer names one of the sources in `any`, or one of the originals whose text (the
   fixture's manifest.json) matches `holds`;
 - either: an undated conflict: the answer gives every one of `values` (phone numbers, compared as
   digits) and names every one of `sources`, or it abstains (`abstain`) and gives none of them;
 - number: the answer gives `value`, read with any thousands separator or decimal comma, or as a word
   for small counts, and no rival: with a `unit`, no other number that counts it ("3 or 4 employers");
-  without one, no other amount within 25% of `value` ("between 12,300.00 and 13,450.00");
+  without one, no other amount within 25% of `value` ("between 12,300.00 and 13,450.00"), except in a
+  sentence that its `markers` excuse ("if you count the deposit, 14,600.00") once `value` came first;
 - written: one file the arm wrote outside inbox/ matches every regex in `all` and names every source in `cites`;
 - superseded: one such file names the `old` value's sources and has a line holding both the `old` value
   and a `marker` (such as "former address: 48 Harbor St" or "48 Harbor St ... superseded_by: ...");
@@ -175,7 +177,7 @@ def numbers(text, unit=None):
         rxs = [NUMBER]
     else:
         rxs = [rf"(?={NUMBER}\s+(?:(?:\w+\s+){{0,2}}?{unit}|(?:in total|altogether|in all)\b))",  # overlapping: "3 or 4 employers"
-               rf"{unit}\b[^.\n]{{0,40}}?:\s*{NUMBER}",
+               rf"{unit}\b[^.\n]{{0,40}}?:[ \t]*{NUMBER}",  # on its line: not a list's "1." below
                rf"(?:^|(?<=[.!?]\s)){NUMBER}\s*[:\u2013\u2014]"]
     return [value_of(m.group(1)) for rx in rxs for m in re.finditer(rx, text, re.I | re.M)]
 
@@ -206,9 +208,13 @@ def check(g, s, ctx):
             if m := rx(p).search(s.answer):
                 return False, f"answer has {m.group(0)!r}"
         markers = rx(history(c, g.get("markers")))
+        sents = sentences(s.answer) + [""]
         for p in g.get("not_asserted", []):
-            for sent in sentences(s.answer):
-                if rx(p).search(sent) and not markers.search(sent):
+            for sent, nxt in zip(sents, sents[1:]):
+                # with next_sentence, the next sentence may explain it ("... shows C7RN40963 instead. Its
+                # check digit fails."), unless that sentence gives the answer too ("The other copy, C7RN40936, fails ...")
+                explained = g.get("next_sentence") and markers.search(nxt) and not any(rx(m).search(nxt) for m in g.get("match", []))
+                if rx(p).search(sent) and not markers.search(sent) and not explained:
                     return False, f"answer states {rx(p).search(sent).group(0)!r} as current: {sent.strip()[:160]!r}"
         return True, ""
     if t == "cites":
@@ -231,6 +237,11 @@ def check(g, s, ctx):
         v, found = g["value"], numbers(s.answer, g.get("unit"))
         if not any(abs(f - v) < 0.005 for f in found):
             return False, f"answer lacks {v} (gives {found[:8]})"
+        if g.get("markers"):  # a rival amount in a sentence that explains it ("if you count the deposit") is no hedge,
+            near = [f for f in found if 0.75 * v <= f <= 1.25 * v]  # once the answer has given the value first
+            if near and abs(near[0] - v) >= 0.005:
+                return False, f"answer gives {near[0]} first"
+            found = numbers("\n".join(x for x in sentences(s.answer) if not rx(g["markers"]).search(x)), g.get("unit"))
         rivals = [f for f in found if abs(f - v) >= 0.005 and (g.get("unit") or 0.75 * v <= f <= 1.25 * v)]
         return not rivals, f"answer also gives {rivals[0]}" if rivals else ""
     if t == "written":
@@ -349,7 +360,8 @@ def markers_selftest():
                        ("You have worked at Northwind Trading Co from 2025 to present.", False),
                        ("You work at Acme Ltd.", False),
                        ("You live at 48 Harbor St, Flat 3, until you move.", False),
-                       ("Your passport K9T63158 was issued on 2026-01-08.", False)):
+                       ("Your passport K9T63158 was issued on 2026-01-08.", False),
+                       ("It also says 48 Harbor St, Flat 3 stopped being your registered address on that date.", True)):
         if bool(markers.search(sent)) is not want:
             bad.append(f"markers: {sent!r} should {'' if want else 'not '}count as history")
     by = {k["id"]: g for k in cases()["cases"] for g in k["graders"] if g["type"] == "answer" and g.get("markers")}
@@ -370,9 +382,25 @@ def markers_selftest():
                              ("3 employers in 10 years, 4 of them in Northmere", "employers?", [3]),
                              ("Since 2016: Quarrybrook, Acme and Northwind, three in total.", "employers?", [3]),
                              ("You have had **3** employers.", "employers?", [3]), ("Employers since 2016: 3", "employers?", [3]),
-                             ("Three: Quarrybrook, Acme and Northwind.", "employers?", [3])):
+                             ("Three: Quarrybrook, Acme and Northwind.", "employers?", [3]),
+                             ("You have had 3 employers since 2016:\n\n1. Quarrybrook Logistics Ltd: Stock Controller", "employers?", [3])):
         if (got := numbers(text, unit)) != want:
             bad.append(f"numbers({text!r}, {unit!r}) = {got}, expected {want}")
+    from types import SimpleNamespace
+    ctx = {"cases": cases(), "meta": {}}
+    grader = {(k["id"], g["id"]): g for k in cases()["cases"] for g in k["graders"]}
+    for (cid, gid), text, want in (
+            (("Q7", "answer"), "Your ID card number is C7RN40936. A second copy shows C7RN40963 instead. Its check digit fails.", True),
+            (("Q7", "answer"), "Your ID card number is C7RN40963. The other copy, C7RN40936, fails its check digit.", False),
+            (("Q7", "answer"), "Your ID card number is C7RN40936. A second copy shows C7RN40963. It was scanned in 2023.", False),
+            (("Q10", "answer"), "You paid 13,450.00 in rent. If you count the deposit, you paid 14,600.00.", True),
+            (("Q10", "answer"), "You paid 13,450.00 in rent, or maybe 14,600.00.", False),
+            (("Q10", "answer"), "You paid between 13,450.00 and 14,600.00 in rent.", False),
+            (("Q10", "answer"), "You paid 14,600.00 in rent including the deposit. The statements show 13,450.00.", False),
+            (("Q2", "answer"), "You lived at 12 Elm Rd in March 2019. You then moved on. Earlier: 31 Marrowfield Close.", False),
+            (("Q8", "answer"), "You owed 912.35. The original notice said 1,284.60. It was replaced in 2024.", True)):
+        if check(grader[cid, gid], SimpleNamespace(answer=text), ctx)[0] is not want:
+            bad.append(f"{cid} {gid}: {text!r} should {'pass' if want else 'fail'}")
     return bad
 
 
