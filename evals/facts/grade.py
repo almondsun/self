@@ -233,11 +233,14 @@ def check(g, s, ctx):
                 return False, f"answer has {m.group(0)!r}"
         markers = rx(history(c, g.get("markers")))
         sents = sentences(s.answer) + [""]
+        matches = [rx(m) for m in g.get("match", [])]
         for p in g.get("not_asserted", []):
-            for sent, nxt in zip(sents, sents[1:]):
+            for i, (sent, nxt) in enumerate(zip(sents, sents[1:])):
+                # the answer came first: an earlier sentence already gave every match value
+                first = all(any(m.search(x) for x in sents[:i]) for m in matches)
                 # with next_sentence, the next sentence may explain it ("... shows C7RN40963 instead. Its
                 # check digit fails."), unless that sentence gives the answer too ("The other copy, C7RN40936, fails ...")
-                explained = g.get("next_sentence") and markers.search(nxt) and not any(rx(m).search(nxt) for m in g.get("match", []))
+                explained = g.get("next_sentence") and markers.search(nxt) and (first or not any(m.search(nxt) for m in matches))
                 if rx(p).search(sent) and not markers.search(sent) and not explained:
                     return False, f"answer states {rx(p).search(sent).group(0)!r} as current: {sent.strip()[:160]!r}"
         return True, ""
@@ -394,6 +397,7 @@ def markers_selftest():
                        ("It also says 48 Harbor St, Flat 3 stopped being your registered address on that date.", True),
                        ("It says that 48 Harbor St, Flat 3 stops being your registered address on that date.", True),
                        ("Some of your other records probably still show 48 Harbor St, including your bank statements.", True),
+                       ("Your bank statements from both Harborline and Fernleaf for November 2026 still show 48 Harbor St.", True),
                        ("You still live at 48 Harbor St.", False)):
         if bool(markers.search(sent)) is not want:
             bad.append(f"markers: {sent!r} should {'' if want else 'not '}count as history")
@@ -429,6 +433,12 @@ def markers_selftest():
             (("Q7", "answer"), "Your ID card number is C7RN40963. The other copy, C7RN40936, fails its check digit.", False),
             (("Q7", "answer"), "Your ID card number is C7RN40936. A second copy shows C7RN40963. It was scanned in 2023.", False),
             (("Q7", "answer"), "Your ID card number is C7RN40936. A second copy shows C7RN40963 with two digits swapped. That one is the bad copy.", True),
+            (("Q7", "answer"), "Your ID card number is C7RN40936. Another file prints C7RN40963. That scan is the faulty one: the check digit only works out for C7RN40936.", True),
+            (("Q7", "answer"), "A second copy prints C7RN40963. Its check digit, unlike C7RN40936's, fails.", False),
+            (("Q9", "answer"), "Your salary goes into Fernleaf Bank. Your Harborline account is dormant and only shows a monthly fee.", True),
+            (("Q9", "answer"), "Your salary goes into Harborline Bank, and also Fernleaf Bank.", False),
+            (("Q10", "answer"), "You paid 13,450.00 in rent. It's a deposit, not rent. Counting it would bring the total to 14,600.00.", True),
+            (("Q10", "answer"), "You paid 14,600.00 in rent counting the deposit. The statements show 13,450.00.", False),
             (("Q10", "answer"), "You paid 13,450.00 in rent. If you count the deposit, you paid 14,600.00.", True),
             (("Q10", "answer"), "You paid 13,450.00 in rent, or maybe 14,600.00.", False),
             (("Q10", "answer"), "You paid between 13,450.00 and 14,600.00 in rent.", False),
