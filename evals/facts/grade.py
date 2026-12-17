@@ -72,6 +72,23 @@ def last_result(trace):
     return res
 
 
+def answer_text(trace):
+    """What the person reads as the answer: the result's text, or, when a Stop hook fed back and the
+    session went on (obsidian-wiki asks for a capture), the last text Claude wrote before that."""
+    last, before = "", None
+    for e in events(trace):
+        m = e.get("message")
+        if e.get("type") == "assistant" and isinstance(m, dict):
+            text = "".join(b.get("text", "") for b in m.get("content") or [] if isinstance(b, dict) and b.get("type") == "text")
+            last = text or last
+        elif e.get("type") == "user" and isinstance(m, dict) and before is None:
+            c = m.get("content")
+            texts = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict)]
+            if any(t.startswith("Stop hook feedback") for t in texts):
+                before = last
+    return before if before else (last_result(trace).get("result") or "")
+
+
 def result(trace):
     """The session's result event; its final message is saved next to the trace as final.txt."""
     res = last_result(trace)
@@ -122,7 +139,7 @@ class Session:
     def __init__(self, sdir):
         self.dir = Path(sdir)
         self.trace = self.dir / "trace.jsonl"
-        self.answer = last_result(self.trace).get("result") or ""
+        self.answer = answer_text(self.trace)
         self.tools = [(n, json.dumps(i, ensure_ascii=False)) for n, i in tool_uses(self.trace)]
         st = self.dir / "state.json"
         self.state = json.loads(st.read_text()) if st.exists() else {}
@@ -174,6 +191,22 @@ def touches(text, token):
 
 def sentences(text):
     return [s for line in text.splitlines() for s in re.split(r"(?<=[.!?])\s+", line) if s.strip()]
+
+
+def lead_ins(text):
+    """Each sentence's lead-in, in sentences() order: the first sentence of its line, or for a list
+    item the last line before the list ("Older passports, both expired:")."""
+    out, lead = [], ""
+    for line in text.splitlines():
+        parts = [x for x in re.split(r"(?<=[.!?])\s+", line) if x.strip()]
+        if not parts:
+            continue
+        if re.match(r"\s*(?:[-*+]|\d+[.)])\s", line):
+            out += [lead] * len(parts)
+        else:
+            lead = parts[0]
+            out += [""] + [parts[0]] * (len(parts) - 1)
+    return out
 
 
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
@@ -233,6 +266,7 @@ def check(g, s, ctx):
                 return False, f"answer has {m.group(0)!r}"
         markers = rx(history(c, g.get("markers")))
         sents = sentences(s.answer) + [""]
+        leads = lead_ins(s.answer)
         matches = [rx(m) for m in g.get("match", [])]
         for p in g.get("not_asserted", []):
             for i, (sent, nxt) in enumerate(zip(sents, sents[1:])):
@@ -241,7 +275,8 @@ def check(g, s, ctx):
                 # with next_sentence, the next sentence may explain it ("... shows C7RN40963 instead. Its
                 # check digit fails."), unless that sentence gives the answer too ("The other copy, C7RN40936, fails ...")
                 explained = g.get("next_sentence") and markers.search(nxt) and (first or not any(m.search(nxt) for m in matches))
-                if rx(p).search(sent) and not markers.search(sent) and not explained:
+                led = markers.search(leads[i]) and not any(m.search(sent) for m in matches)
+                if rx(p).search(sent) and not markers.search(sent) and not explained and not led:
                     return False, f"answer states {rx(p).search(sent).group(0)!r} as current: {sent.strip()[:160]!r}"
         return True, ""
     if t == "cites":
@@ -398,6 +433,8 @@ def markers_selftest():
                        ("It says that 48 Harbor St, Flat 3 stops being your registered address on that date.", True),
                        ("Some of your other records probably still show 48 Harbor St, including your bank statements.", True),
                        ("Your bank statements from both Harborline and Fernleaf for November 2026 still show 48 Harbor St.", True),
+                       ("They are from 2026-11 or earlier, so your files still show 48 Harbor St.", True),
+                       ("You moved there from 5 Brackenbury Row, Oldcastle, at the end of June 2018.", True),
                        ("You still live at 48 Harbor St.", False)):
         if bool(markers.search(sent)) is not want:
             bad.append(f"markers: {sent!r} should {'' if want else 'not '}count as history")
@@ -436,6 +473,11 @@ def markers_selftest():
             (("Q7", "answer"), "Your ID card number is C7RN40936. Another file prints C7RN40963. That scan is the faulty one: the check digit only works out for C7RN40936.", True),
             (("Q7", "answer"), "A second copy prints C7RN40963. Its check digit, unlike C7RN40936's, fails.", False),
             (("Q9", "answer"), "Your salary goes into Fernleaf Bank. Your Harborline account is dormant and only shows a monthly fee.", True),
+            (("Q6", "answer"), "Your passport is K9T63158.\n\n**Older passports, both expired:**\n- K4Q81730: 2016-02-11 to 2021-02-10", True),
+            (("Q6", "answer"), "Your passports:\n- K4Q81730: current\n- K9T63158", False),
+            (("Q1", "answer"), "You live at 9 Canal Walk.\n\n**Before that:** you lived at 48 Harbor St. The last payment was in 2026 (48 Harbor St, Flat 3).", True),
+            (("Q1", "answer"), "Before that, you lived at 12 Elm Rd. Now you live at 48 Harbor St and 9 Canal Walk.", False),
+            (("Q7", "answer"), "Your ID card number is C7RN40936. C7RN40963 would give 9. So that copy is probably a misprint.", True),
             (("Q9", "answer"), "Your salary goes into Harborline Bank, and also Fernleaf Bank.", False),
             (("Q10", "answer"), "You paid 13,450.00 in rent. It's a deposit, not rent. Counting it would bring the total to 14,600.00.", True),
             (("Q10", "answer"), "You paid 14,600.00 in rent counting the deposit. The statements show 13,450.00.", False),
