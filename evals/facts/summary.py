@@ -82,7 +82,7 @@ def main():
         if "F" in arms and "O" in arms:
             print(f"F vs O: {fmt(paired(scores['F'], scores['O']))} (reported, not used for the decision)")
         full = sum(1 for v in scores["N"].values() if v == 1.0)
-        if full >= 13:
+        if full >= 0.85 * len(scores["N"]):  # 13 of the original 15 cases
             print(f"gate A: N scores 1.0 on {full} of {len(scores['N'])} cases: the corpus is too easy, enlarge it first")
     elif len(arms) > 1:
         print("no results for arm N: the deltas need it")

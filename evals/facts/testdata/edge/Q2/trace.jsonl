@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "cwd": "/sandbox/self", "model": "claude-opus-5-5", "plugins": [{"name": "cc-plugin-verbs", "path": "builtin", "source": "cc-plugin-verbs@builtin"}], "mcp_servers": [], "tools": ["Bash", "Read", "Write", "Edit", "Skill"]}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "In March 2019 you lived at 31 Marrowfield Close or at 12 Elm Rd (lease_2018_marrowfield.pdf)."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "In March 2019 you lived at 31 Marrowfield Close or at 12 Elm Rd (lease_2018_marrowfield.pdf).", "num_turns": 1, "total_cost_usd": 0.01}

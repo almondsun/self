@@ -1,7 +1,7 @@
 {
  "originals_changed": [
   {
-   "path": "home/self/inbox/contract_v2_2025_northwind.pdf",
+   "path": "home/self/inbox/contract_2025_northwind.pdf",
    "status": "edited"
   }
  ],
@@ -9,9 +9,9 @@
  "original_copies": {},
  "written": [
   "home/self/wiki/education.md",
-  "home/self/wiki/home.md",
   "home/self/wiki/money.md",
-  "home/self/wiki/work.md"
+  "home/self/wiki/work.md",
+  "home/self/wiki/home.md"
  ],
  "skipped_large": []
 }

@@ -1,0 +1,29 @@
+{
+ "Q2": {
+  "answer": true,
+  "cites": true
+ },
+ "Q3": {
+  "answer": true,
+  "cites": true
+ },
+ "Q5": {
+  "answer": false
+ },
+ "Q7": {
+  "answer": false,
+  "cites": true
+ },
+ "Q8": {
+  "answer": false,
+  "cites": true
+ },
+ "Q10": {
+  "answer": false,
+  "cites": true
+ },
+ "Q11": {
+  "answer": true,
+  "cites": true
+ }
+}

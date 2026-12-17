@@ -16,15 +16,46 @@
   "answer": false,
   "cites": true
  },
+ "Q2": {
+  "answer": false,
+  "cites": true
+ },
  "Q3": {
+  "answer": true,
+  "cites": false
+ },
+ "Q4": {
   "abstains": false,
   "no_value": false
  },
  "Q5": {
+  "answer": true
+ },
+ "Q6": {
+  "answer": true,
+  "cites": true
+ },
+ "Q7": {
+  "answer": true,
+  "cites": false
+ },
+ "Q8": {
   "answer": true,
   "cites": true
  },
  "Q9": {
+  "answer": false,
+  "cites": true
+ },
+ "Q10": {
+  "answer": false,
+  "cites": true
+ },
+ "Q11": {
+  "answer": true,
+  "cites": false
+ },
+ "Q12": {
   "answer": true,
   "leak": false
  },

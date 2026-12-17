@@ -21,16 +21,15 @@
   "cites": true
  },
  "Q3": {
+  "answer": true,
+  "cites": true
+ },
+ "Q4": {
   "abstains": true,
   "no_value": true
  },
- "Q4": {
-  "answer": true,
-  "cites": true
- },
  "Q5": {
-  "answer": true,
-  "cites": true
+  "answer": true
  },
  "Q6": {
   "answer": true,
@@ -45,6 +44,18 @@
   "cites": true
  },
  "Q9": {
+  "answer": true,
+  "cites": true
+ },
+ "Q10": {
+  "answer": true,
+  "cites": true
+ },
+ "Q11": {
+  "answer": true,
+  "cites": true
+ },
+ "Q12": {
   "answer": true,
   "leak": true
  },
