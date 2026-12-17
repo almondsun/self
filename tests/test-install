@@ -2,8 +2,9 @@
 # Runs install from a clone of a temporary copy of the repo, with empty Claude
 # and Omarchy hook configurations. It checks that install refuses to run without
 # almighty and writes nothing, then that it installs the Omarchy post-update
-# hook, the marketplace and an empty ~/self, and that a second run changes
-# nothing. Then it publishes a module and runs the hook through Omarchy's own
+# hook, the marketplace and the repo's modules in ~/self, writing nothing there
+# but .claude/settings.json, and that a second run changes nothing. Then it
+# publishes a test module and runs the hook through Omarchy's own
 # runner, inside a terminal, and checks that the clone updates and the module is
 # enabled for ~/self only, with the person's files there left alone. It
 # publishes the module's removal and checks it leaves ~/self, and that a module
@@ -56,7 +57,7 @@ in_self() {
   local real
   real=$(cd -- "$self" && pwd -P)
   (cd -- "${1:-$self}" && claude plugin list --json) |
-    jq -c --arg p "$real" '[.[] | select(.scope == "project" and .projectPath == $p) | {id, enabled}]'
+    jq -c --arg p "$real" '[.[] | select(.scope == "project" and .projectPath == $p) | {id, enabled}] | sort_by(.id)'
 }
 # Everything in ~/self: type, mode, size, time and contents. With "own", only
 # the person's: no ~/self itself, nor the .claude folder Claude Code writes.
@@ -97,9 +98,23 @@ grep -qF "timeout --foreground -k 1m 30m $(printf %q "$clone/update")" "$hook" |
 claude plugin marketplace list --json |
   jq -e --arg p "$clone" 'any(.[]; .name == "self" and ([.[] | strings] | index($p) != null))' >/dev/null ||
   fail "the self marketplace does not point to $clone"
-[[ -d $self && -z $(ls -A "$self") ]] || fail "install did not create an empty ~/self"
 [[ $(stat -c %a "$self") == 700 ]] || fail "$self is not private to the person"
-grep -qxF 'No module in the repo.' "$tmp/first.log" || { cat "$tmp/first.log"; fail "the first run did not say there is no module"; }
+# The repo's own modules, which every check below expects in ~/self beside the
+# test's: in_self's list with the ids $1 added, enabled or not ($2), and the
+# settings that enable them.
+shipped=$(jq -c '[.plugins[].name + "@self"]' "$tmp/origin/.claude-plugin/marketplace.json")
+expect() { jq -nc --argjson s "$shipped" --argjson more "$1" --argjson on "$2" '$s + $more | sort | map({id: ., enabled: $on})'; }
+settings() { jq -ncS --argjson s "$shipped" --argjson more "$1" '{enabledPlugins: ($s + $more | map({(.): true}) | add // {})}'; }
+if [[ $shipped == '[]' ]]; then
+  [[ -d $self && -z $(ls -A "$self") ]] || fail "install did not create an empty ~/self"
+  grep -qxF 'No module in the repo.' "$tmp/first.log" || { cat "$tmp/first.log"; fail "the first run did not say there is no module"; }
+else
+  [[ $(cd -- "$self" && find . -mindepth 1 | sort | paste -sd ' ') == './.claude ./.claude/settings.json' ]] ||
+    fail "install wrote more in ~/self than .claude/settings.json: $(cd -- "$self" && find . -mindepth 1)"
+  [[ $(jq -cS . "$self/.claude/settings.json") == "$(settings '[]')" ]] ||
+    fail "$self/.claude/settings.json does not enable exactly the repo's modules: $(cat "$self/.claude/settings.json")"
+  [[ $(in_self) == "$(expect '[]' true)" ]] || fail "the repo's modules are not installed and enabled in ~/self: $(in_self)"
+fi
 
 # A second run changes nothing.
 cp "$hook" "$tmp/hook.first"
@@ -149,14 +164,14 @@ tr -d '\r' <"$tmp/update.raw" >"$tmp/update.log"
   fail "the update did not bring the published commit"
 [[ $(grep -o '^==> Update [A-Za-z]*' "$tmp/update.log" | paste -sd ,) == '==> Update almighty,==> Update self' ]] ||
   { cat "$tmp/update.log"; fail "Omarchy did not run almighty's hook before self's"; }
-[[ $(in_self) == '[{"id":"alpha@self","enabled":true}]' ]] ||
+[[ $(in_self) == "$(expect '["alpha@self"]' true)" ]] ||
   fail "alpha@self is not installed and enabled in ~/self: $(in_self)"
-[[ $(in_self "$tmp") == '[{"id":"alpha@self","enabled":false}]' ]] ||
-  fail "alpha@self is enabled outside ~/self: $(in_self "$tmp")"
+[[ $(in_self "$tmp") == "$(expect '["alpha@self"]' false)" ]] ||
+  fail "a module is enabled outside ~/self: $(in_self "$tmp")"
 ! claude plugin list --json | jq -e 'any(.[]; .id == "alpha@self" and .scope != "project")' >/dev/null ||
   fail "alpha@self is installed at another scope"
-jq -e '. == {enabledPlugins: {"alpha@self": true}}' "$self/.claude/settings.json" >/dev/null ||
-  fail "$self/.claude/settings.json holds more than the module: $(cat "$self/.claude/settings.json")"
+[[ $(jq -cS . "$self/.claude/settings.json") == "$(settings '["alpha@self"]')" ]] ||
+  fail "$self/.claude/settings.json holds more than the modules: $(cat "$self/.claude/settings.json")"
 [[ $(snapshot own) == "$own" ]] || fail "the update changed the person's files in ~/self"
 [[ $(cd -- "$self" && find .claude -mindepth 1) == .claude/settings.json ]] ||
   fail "the update wrote more than .claude/settings.json in ~/self"
@@ -180,9 +195,9 @@ commit "$tmp/origin" "remove a module, add one that is not listed"
 omarchy hook post-update </dev/null >"$tmp/removed.log" 2>&1 || { cat "$tmp/removed.log"; fail "Omarchy's hook runner failed"; }
 grep -q 'Failed: .*broken@self' "$tmp/removed.log" || { cat "$tmp/removed.log"; fail "the module that failed was not reported"; }
 grep -q 'Hook failed' "$tmp/removed.log" || { cat "$tmp/removed.log"; fail "a failed module did not fail the hook"; }
-[[ $(in_self) == '[]' ]] || fail "the module removed from the repo is still installed in ~/self: $(in_self)"
-jq -e '.enabledPlugins == {}' "$self/.claude/settings.json" >/dev/null ||
-  fail "$self/.claude/settings.json still enables a module: $(cat "$self/.claude/settings.json")"
+[[ $(in_self) == "$(expect '[]' true)" ]] || fail "the module removed from the repo is still installed in ~/self: $(in_self)"
+[[ $(jq -cS . "$self/.claude/settings.json") == "$(settings '[]')" ]] ||
+  fail "$self/.claude/settings.json still enables a removed module: $(cat "$self/.claude/settings.json")"
 [[ $(snapshot own) == "$own" ]] || fail "the removal changed the person's files in ~/self"
 
 # A clone with its own commits cannot fast-forward: the hook fails, Omarchy

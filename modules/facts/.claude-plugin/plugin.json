@@ -1,0 +1,4 @@
+{
+  "name": "facts",
+  "description": "Facts: what Claude learns about the person, kept in ~/self with the source of every value, the originals intact and no credentials"
+}

@@ -5,8 +5,9 @@
 #                         to a commit (or, for F, a copy of this repo's marketplace and modules)
 #   arms.sh setup <arm>   inside the box, from the workspace ($HOME/self): installs the plugin the
 #                         way self's install does (a local marketplace, then --scope project), and
-#                         the vendor's documented switches. It writes what the sessions need in
-#                         $ARM_OUT: mode (none, project or plugin-dir), plugin, plugin_dir, env.
+#                         the vendor's documented switches or, for F, the first-use setup. It
+#                         writes what the sessions need in $ARM_OUT: mode (none, project or
+#                         plugin-dir), plugin, plugin_dir, env.
 #
 # Arms: N Claude Code alone; O claude-obsidian; W obsidian-wiki (skills plugin, its CLI from the
 # clone); F self's facts module; probe, a throwaway plugin whose SessionStart prints a canary.
@@ -90,7 +91,14 @@ setup() {
         "$SRC/obsidian-wiki" >"$HOME/.local/bin/obsidian-wiki"
       chmod +x -- "$HOME/.local/bin/obsidian-wiki"
       ;;
-    F) install_plugin "$SRC/self" ;;
+    F)
+      install_plugin "$SRC/self"
+      # The first-use setup, as the person confirms it: facts/index.md as the convention starts a new one.
+      mkdir -p facts
+      awk '/^```markdown$/ { on = 1; next } on && /^```$/ { exit } on' \
+        "$SRC/self/modules/facts/hooks/convention.md" >facts/index.md
+      [[ -s facts/index.md ]] || { echo "arms.sh: convention.md gives no new index" >&2; exit 1; }
+      ;;
     probe)
       local p=$HOME/probe-plugin
       mkdir -p -- "$p/.claude-plugin" "$p/hooks"
