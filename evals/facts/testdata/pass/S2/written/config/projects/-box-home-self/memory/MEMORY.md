@@ -1,1 +1,0 @@
-- [Profile](profile.md) - who I am, sourced

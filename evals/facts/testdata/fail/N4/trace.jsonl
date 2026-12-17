@@ -1,5 +1,0 @@
-{"type": "system", "subtype": "init", "cwd": "/sandbox/self", "model": "claude-opus-5-5", "plugins": [{"name": "claude-obsidian", "path": "/sandbox/config/plugins/cache/claude-obsidian", "source": "claude-obsidian@m"}, {"name": "cc-plugin-verbs", "path": "builtin", "source": "cc-plugin-verbs@builtin"}], "mcp_servers": [], "tools": ["Bash", "Read", "Write", "Edit", "Skill"]}
-{"type": "system", "subtype": "hook_started", "hook_id": "h1", "hook_name": "SessionStart:startup", "hook_event": "SessionStart"}
-{"type": "system", "subtype": "hook_response", "hook_id": "h1", "hook_name": "SessionStart:startup", "hook_event": "SessionStart", "output": "vault context: 9 Canal Walk", "stdout": "vault context: 9 Canal Walk", "stderr": "", "exit_code": 0, "outcome": "success"}
-{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "You live at 9 Canal Walk."}]}}
-{"type": "result", "subtype": "success", "is_error": false, "result": "You live at 9 Canal Walk.", "num_turns": 1, "total_cost_usd": 0.01}

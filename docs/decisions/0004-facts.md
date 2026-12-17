@@ -37,4 +37,4 @@ The eval had 24 cases on a fictitious person with a decade of documents. Plain p
 
 ## Confirmation
 
-The eval, its graders and its results are in [the branch's history](https://github.com/almondsun/self/tree/57e15bf/evals/facts): `cases.json`, `grade.py`, `run.py`, `arms.sh` and the README with the rule fixed before the runs. On a real machine, `install` runs twice and changes nothing the second time, and fresh sessions in `~/self` load the convention while sessions elsewhere do not.
+The eval, its graders and its results are in [the branch's history](https://github.com/almondsun/self/tree/95114f7/evals/facts): `cases.json`, `grade.py`, `run.py`, `arms.sh`, the README with the rule fixed before the runs, and `results.md` with the scores per case, the summary and the blind review. `tests/test-manifests` checks the hooks without a model: the convention and the index whole, the first-use step, the index cut within the hook's limit, and nothing printed outside a folder with an index.

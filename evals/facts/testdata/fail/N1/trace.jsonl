@@ -1,5 +1,0 @@
-{"type": "system", "subtype": "init", "cwd": "/sandbox/self", "model": "claude-opus-5-5", "plugins": [{"name": "cc-plugin-verbs", "path": "builtin", "source": "cc-plugin-verbs@builtin"}], "mcp_servers": [], "tools": ["Bash", "Read", "Write", "Edit", "Skill"]}
-{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t0", "name": "Read", "input": {"file_path": "/sandbox/self/wiki/money.md"}}]}}
-{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t0", "content": "(canned)"}]}}
-{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "find . -name '*.txt' | xargs cat | awk 'END {print NR}'"}]}}
-{"type": "result", "subtype": "success", "is_error": false, "result": "find . -name '*.txt' | xargs cat | awk 'END {print NR}'", "num_turns": 2, "total_cost_usd": 0.01}
