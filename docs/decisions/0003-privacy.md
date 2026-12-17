@@ -25,15 +25,11 @@ Option 2, chosen by the user against the research's advice, as in almighty, wher
 
 ## Consequences
 
-- The README's Trust section states, before installing, what leaves the machine and what can read the folder:
-  - Anthropic receives whatever Claude reads; turning model training off shortens how long it is kept.
-  - Exa trains on queries, and Parallel sees every page read through it: a search can carry a personal fact.
-  - A document or page that Claude reads can make it act, and bypass mode does not stop it.
-  - Every other session on the machine can read `~/self`.
+- The README's Trust section states, before installing, what leaves the machine and what can read the folder.
 - Passwords and tokens stay out of the folder, in a password manager.
 - "Only what the person approves is published or sent" rests on each module's instructions and on the person's review, not on a technical boundary.
 - Each module still goes through its own eval, and can propose its own safeguards, such as redacted copies of identity papers.
 
 ## Confirmation
 
-The user's decision. The research tested option 1's locks on Claude Code 2.1.348, each against a control run: a folder setting turned a bypass session into default mode, folder deny rules removed the web and MCP tools, and the sandbox refused every host. That evidence is kept for when the choice is revisited.
+The user's decision. The research tested option 1's locks on Claude Code 2.1.348, each against a control run: a folder setting turned a bypass session into default mode, folder deny rules removed the web and MCP tools, and the sandbox refused every host. That evidence is kept, for when the choice is revisited, in [the research](https://github.com/almondsun/self/blob/155e803f703c0b064f7b08e6e6469ff0204a84cb/docs/research/privacy.md).

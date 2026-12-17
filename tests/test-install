@@ -71,7 +71,7 @@ snapshot() (
   fi
 )
 
-# E7: without almighty, install says so and writes nothing.
+# Without almighty, install says so and writes nothing.
 status=0
 "$clone/install" </dev/null >"$tmp/e7.log" 2>&1 || status=$?
 [[ $status == 1 ]] || { cat "$tmp/e7.log"; fail "install without almighty exited $status, not 1"; }
@@ -88,7 +88,7 @@ echo '{"name":"almighty","owner":{"name":"test"},"plugins":[]}' >"$tmp/almighty/
 claude plugin marketplace add "$tmp/almighty" >/dev/null 2>&1 || fail "could not add the stand-in almighty marketplace"
 printf '#!/bin/bash\necho "==> Update almighty (stand-in)"\n' >"$hooks/almighty.hook"
 
-# E1: the first run, with no module in the repo.
+# The first run, with no module in the repo.
 "$clone/install" </dev/null >"$tmp/first.log" 2>&1 || { cat "$tmp/first.log"; fail "the first run failed"; }
 [[ -f $hook ]] || fail "install did not install $hook"
 bash -n "$hook" || fail "the hook is not valid bash"
@@ -101,7 +101,7 @@ claude plugin marketplace list --json |
 [[ $(stat -c %a "$self") == 700 ]] || fail "$self is not private to the person"
 grep -qxF 'No module in the repo.' "$tmp/first.log" || { cat "$tmp/first.log"; fail "the first run did not say there is no module"; }
 
-# E2: a second run changes nothing.
+# A second run changes nothing.
 cp "$hook" "$tmp/hook.first"
 before=$(snapshot)
 "$clone/install" </dev/null >"$tmp/plain.log" 2>&1 || { cat "$tmp/plain.log"; fail "the second run failed"; }
@@ -109,7 +109,7 @@ grep -qxF "$self: already there." "$tmp/plain.log" || { cat "$tmp/plain.log"; fa
 [[ $(snapshot) == "$before" ]] || fail "the second run changed ~/self"
 cmp -s "$tmp/hook.first" "$hook" || fail "the second run changed the hook"
 
-# E3: a ~/self that exists before install runs keeps its mode and contents.
+# A ~/self that exists before install runs keeps its mode and contents.
 chmod 755 "$self"
 before=$(snapshot)
 "$clone/install" </dev/null >"$tmp/existing.log" 2>&1 || { cat "$tmp/existing.log"; fail "the run on an existing ~/self failed"; }
@@ -117,13 +117,13 @@ before=$(snapshot)
 [[ $(snapshot) == "$before" ]] || fail "install changed an existing $self"
 chmod 700 "$self"
 
-# E3: the person's own files in ~/self, which install must never touch.
+# The person's own files in ~/self, which install must never touch.
 mkdir "$self/papers"
 echo "A note." >"$self/notes.md"
 echo "A scan." >"$self/papers/scan.txt"
 own=$(snapshot own)
 
-# E4 and E6: publish a module and update through Omarchy's hook runner, as
+# Publish a module and update through Omarchy's hook runner, as
 # `omarchy update` does. An uncommitted change that does not conflict must not
 # stop the update, even with pull.rebase=true, which makes `git pull` refuse any
 # unstaged change.
@@ -161,13 +161,13 @@ jq -e '. == {enabledPlugins: {"alpha@self": true}}' "$self/.claude/settings.json
 [[ $(cd -- "$self" && find .claude -mindepth 1) == .claude/settings.json ]] ||
   fail "the update wrote more than .claude/settings.json in ~/self"
 
-# E2, with a module: a plain run changes nothing in ~/self.
+# A plain run changes nothing in ~/self.
 before=$(snapshot)
 "$clone/install" </dev/null >"$tmp/plain2.log" 2>&1 || { cat "$tmp/plain2.log"; fail "the plain run with a module failed"; }
 grep -qxF 'alpha: already installed.' "$tmp/plain2.log" || { cat "$tmp/plain2.log"; fail "the plain run did not find alpha installed"; }
 [[ $(snapshot) == "$before" ]] || fail "the plain run with a module changed ~/self"
 
-# E5: the published change removes the module, which must leave ~/self. It
+# The published change removes the module, which must leave ~/self. It
 # also adds a module that the marketplace does not list: install reports it at
 # the end and exits non-zero, so Omarchy says the hook failed, and the steps
 # after it still run.
@@ -185,7 +185,7 @@ jq -e '.enabledPlugins == {}' "$self/.claude/settings.json" >/dev/null ||
   fail "$self/.claude/settings.json still enables a module: $(cat "$self/.claude/settings.json")"
 [[ $(snapshot own) == "$own" ]] || fail "the removal changed the person's files in ~/self"
 
-# E6: a clone with its own commits cannot fast-forward: the hook fails, Omarchy
+# A clone with its own commits cannot fast-forward: the hook fails, Omarchy
 # carries on, and install does not run.
 git -C "$clone" checkout -q -- README.md
 echo "Local change." >>"$clone/README.md"

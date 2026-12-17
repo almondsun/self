@@ -4,7 +4,10 @@ Where each tool stands, by the rings in [almighty's method](https://github.com/a
 
 ## Adopt
 
-None at the moment: self has no module yet. How modules install and update is in [0001](decisions/0001-modules-scoped-to-the-folder.md) and [0002](decisions/0002-update-through-omarchy.md).
+| Capability | Tool | Decision |
+|---|---|---|
+| Module structure, install and update | Claude plugins in a `self` marketplace, at project scope for `~/self`; Omarchy's post-update hook | [0001](decisions/0001-modules-scoped-to-the-folder.md), [0002](decisions/0002-update-through-omarchy.md) |
+| Claude Code settings in `~/self` | almighty's, unchanged, by the user's choice against the research's advice | [0003](decisions/0003-privacy.md) |
 
 ## Trial
 

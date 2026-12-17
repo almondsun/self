@@ -16,7 +16,7 @@ self has no module yet. Each one will enter only after an eval shows that it doe
    ```
 3. Open Claude Code in `~/self`.
 
-`install` creates `~/self` when it is missing, readable only by its owner, and never changes what is in it. It can be run again at any time: it installs whatever is missing and uninstalls the modules that left the repo.
+`install` creates `~/self` when it is missing, readable only by its owner, and never touches the person's files in it. It can be run again at any time: it installs whatever is missing and uninstalls the modules that left the repo.
 
 ## Updating
 
@@ -49,4 +49,4 @@ almighty's [principles](https://github.com/almondsun/almighty#principles) hold h
 |---|---|
 | Everything local | The folder lives on the person's machine, in plain files they can read without self. Nothing is hosted, synced or collected by self. Only what the person approves is published or sent: a CV, a form, a profile. What Claude Code sends its own providers while it works is under [Trust](#trust). |
 
-**self is used, not maintained.** Like almighty, its own code is only glue: small, idempotent, readable scripts. The person's data is theirs, in their folder, never in this repo.
+**self is used, not maintained.** Like almighty, its own code is only glue: small, idempotent, readable scripts.
