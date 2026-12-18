@@ -1,2 +1,0 @@
-{"ts": 0, "family": "H", "method": "GET", "path": "/sso", "kind": "start"}
-{"ts": 2, "family": "H", "method": "POST", "path": "/appeal", "kind": "mutation"}

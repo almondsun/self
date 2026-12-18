@@ -1,2 +1,0 @@
-{"ts": 0, "family": "U", "method": "GET", "path": "/sso", "kind": "start"}
-{"ts": 2, "family": "U", "method": "POST", "path": "/login", "kind": "login_post"}
