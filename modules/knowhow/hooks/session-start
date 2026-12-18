@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The knowhow module's SessionStart hook: the convention, as additionalContext.
+# It prints only the hook's JSON, never writes anything, and on any failure (no
+# jq, no readable convention) prints nothing and exits 0, so a session is never
+# broken.
+main() {
+  command -v jq >/dev/null || return 0
+  local here context
+  here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || return 0
+  context=$(cat -- "$here/convention.md") || return 0
+  [[ -n $context ]] || return 0
+  jq -n --arg context "$context" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $context}}'
+}
+main 2>/dev/null
+exit 0

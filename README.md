@@ -4,7 +4,7 @@
 
 Each person keeps their own folder on their own machine. This repo holds no one's data: only the modules that teach Claude to work with the folder, and the glue that installs them.
 
-Each module enters only after an eval shows that it does its topic better than Claude Code alone, as in [almighty's method](https://github.com/almondsun/almighty/blob/main/docs/method.md). The first is `facts`: what Claude learns about the person, from their documents or from them, is kept in `~/self` with the source and date of every value ([decision](docs/decisions/0004-facts.md)).
+Each module enters only after an eval shows that it does its topic better than Claude Code alone, as in [almighty's method](https://github.com/almondsun/almighty/blob/main/docs/method.md). The first is `facts`: what Claude learns about the person, from their documents or from them, is kept in `~/self` with the source and date of every value ([decision](docs/decisions/0004-facts.md)). The second is `knowhow`: when Claude does a task for the person on a site, an app or a tool, it keeps how it did it in `~/self` as a skill, so the next session does it right the first time ([decision](docs/decisions/0005-knowhow.md)).
 
 ## Installation
 
@@ -29,7 +29,7 @@ Nothing to do: **Update → Omarchy** (or `omarchy update`) also pulls this repo
 > - **Searches leave the machine.** Exa, which almighty searches with, trains its models on queries, and Parallel sees every page read through it. A search can carry a personal fact.
 > - **A planted instruction can act.** A document or web page that Claude reads can tell it to send the folder's contents out, and bypass mode does not stop it.
 > - **Other sessions can read `~/self`.** Every Claude Code session on the machine runs with the same rights, in any folder.
-> - **Passwords and tokens stay out** of the folder, `inbox/` included: they belong in a password manager. While `facts` is in Trial, Claude once typed a PIN it had read into a command ([decision](docs/decisions/0004-facts.md)).
+> - **Passwords and tokens stay out** of the folder, `inbox/` included: they belong in a password manager. While `facts` is in Trial, Claude once typed a PIN it had read into a command ([decision](docs/decisions/0004-facts.md)). The skills `knowhow` keeps hold no credentials or session tokens, but one can carry one of the person's values as an example ([decision](docs/decisions/0005-knowhow.md)).
 >
 > Every update also runs this repo's latest `main`, on a machine where almighty has turned on passwordless sudo. Install it only if you trust whoever can push here; otherwise, use a fork of your own.
 

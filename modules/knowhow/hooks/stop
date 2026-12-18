@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# The knowhow module's Stop hook: it enforces the convention on the work since
+# the person's last prompt, the main thread's assistant entries after it.
+#
+# - A skill file changed in that work that holds a session value (a session id,
+#   a token, a ticket, a cursor...) blocks, naming the file and the parameter,
+#   never the value, even when Claude is already continuing after a block. Each
+#   such block carries a numbered marker, and after two since the last prompt
+#   there are no more.
+# - Otherwise, unless Claude is already continuing after a block, work that used
+#   an outside system (an MCP tool, or a Bash command holding "://") over 5 or
+#   more tool calls and changed nothing under
+#   .claude/skills blocks, asking Claude to keep how it did the task, if it is
+#   one worth keeping. It carries a marker of its own and fires once a prompt.
+#
+# It never writes, calls a model or uses the network, and reads the transcript
+# as a stream. On any failure (no jq, no transcript, bad input) it prints
+# nothing and exits 0, so a session is never broken.
+
+# The calls that make work multi-step, and the most session-value blocks since
+# a prompt.
+floor=5
+max_value_blocks=2
+# A parameter that holds a session value, its separator, and a value of 12 or
+# more characters (one holding a letter and a digit, checked apart).
+name_re='(sid|session[_-]?id|jsessionid|phpsessid|token|access[_-]?token|ticket|cursor|auth)'
+value_re="$name_re([\"' ]*(=|%3[Dd]|:)[\"' ]*)([A-Za-z0-9._~%-]{12,})"
+
+emit() { jq -n --arg reason "$1" '{decision: "block", reason: $reason}'; }
+
+main() {
+  command -v jq >/dev/null || return 0
+  local input transcript project active work since calls outside blocks saves
+  input=$(cat) || return 0
+  transcript=$(jq -r '.transcript_path | strings' <<<"$input") || return 0
+  [[ -n $transcript && -f $transcript && -r $transcript ]] || return 0
+  active=$(jq -r '.stop_hook_active == true' <<<"$input") || return 0
+  project=${CLAUDE_PROJECT_DIR:-$(jq -r '.cwd | strings' <<<"$input")} || return 0
+  [[ -n $project ]] || return 0
+
+  # One pass over the transcript, line by line; a line that is not JSON is
+  # skipped. A real prompt is what the person wrote, and starts the work
+  # afresh: a main-thread user entry, not meta, not a compaction summary, whose
+  # origin is absent or human, with a text that does not start as a Stop hook's
+  # feedback or one of this hook's markers.
+  work=$(jq -nrR '
+    def texts: if type == "string" then [.] else [.[]? | objects | select(.type == "text") | .text | strings] end;
+    def marker: startswith("knowhow (keep, block") or startswith("knowhow (session value, block");
+    def prompt: .type == "user" and .isMeta != true and .isCompactSummary != true and .isSidechain != true
+      and ((.origin | objects | .kind) // "human") == "human"
+      and any(.message | objects | .content | texts[]; startswith("Stop hook feedback") or marker | not);
+    reduce inputs as $line ({since: null, ids: {}, outside: false, blocks: 0, saves: 0};
+      ($line | try fromjson catch null) as $e
+      | if ($e | type) != "object" then .
+        elif ($e | prompt) then {since: $e.timestamp, ids: {}, outside: false, blocks: 0, saves: 0}
+        else
+          (if $e.type == "assistant" and $e.isSidechain != true then
+             reduce ($e.message | objects | .content | arrays | .[] | objects | select(.type == "tool_use")) as $u (.;
+               .ids[$u.id | tostring] = true
+               | ($u.name | tostring) as $name
+               | .outside = (.outside or ($name | startswith("mcp__")) or ($name == "Bash" and ($u.input | tojson | contains("://")))))
+           else . end)
+          | .blocks = ([.blocks, ($line | scan("knowhow \\(session value, block ([0-9]+) of") | .[0] | tonumber)] | max)
+          | .saves = ([.saves, ($line | scan("knowhow \\(keep, block ([0-9]+) of") | .[0] | tonumber)] | max)
+        end)
+    | (.since | strings | try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch empty) as $since
+    | [$since, (.ids | length), .outside, .blocks, .saves] | @tsv' <"$transcript") || return 0
+  [[ -n $work ]] || return 0
+  IFS=$'\t' read -r since calls outside blocks saves <<<"$work" || return 0
+  [[ $since =~ ^-?[0-9]+$ && $calls =~ ^[0-9]+$ && $blocks =~ ^[0-9]+$ && $saves =~ ^[0-9]+$ ]] || return 0
+
+  # The files under .claude/skills modified since the prompt (to the second),
+  # through symbolic links.
+  local skills=$project/.claude/skills record mtime path
+  local -a changed=()
+  if [[ -d $skills ]]; then
+    while IFS= read -r -d '' record; do
+      mtime=${record%% *} path=${record#* }
+      ((${mtime%.*} >= since)) && changed+=("$path")
+    done < <(find -L "$skills/" -type f -printf '%T@ %p\0')
+  fi
+
+  # A changed file that holds a session value: name it and the parameter.
+  if ((blocks < max_value_blocks)); then
+    local hits='' shown=0 file match names value
+    shopt -s nocasematch
+    for file in "${changed[@]}"; do
+      names=''
+      while IFS= read -r match; do
+        [[ $match =~ $value_re ]] || continue
+        value=${BASH_REMATCH[4]}
+        [[ $value == *[A-Za-z]* && $value == *[0-9]* ]] || continue
+        [[ " $names " == *" ${BASH_REMATCH[1],,} "* ]] || names+="${names:+ }${BASH_REMATCH[1],,}"
+      done < <(LC_ALL=C grep -aoiE -- "$value_re" "$file")
+      [[ -n $names ]] || continue
+      shown=$((shown + 1))
+      ((shown > 20)) && continue
+      hits+=$'\n'"- ${file#"$project"/} (${names// /, })"
+    done
+    shopt -u nocasematch
+    ((shown > 20)) && hits+=$'\n'"- and $((shown - 20)) more"
+    if [[ -n $hits ]]; then
+      emit "knowhow (session value, block $((blocks + 1)) of $max_value_blocks): these files kept in .claude/skills hold what looks like a value from a session, for the parameters named:$hits
+
+A skill never keeps credentials or any part of a URL's query, a session id, a ticket, a cursor or a token. Remove those values and write the host, the path and the labels a person sees instead. Then end by giving your answer to the person again."
+      return 0
+    fi
+  fi
+
+  [[ $active == true ]] && return 0
+  ((saves == 0 && calls >= floor)) || return 0
+  [[ $outside == true ]] || return 0
+  ((${#changed[@]} == 0)) || return 0
+  emit "knowhow (keep, block 1 of 1): this work used an outside system over $calls tool calls and kept nothing in .claude/skills. If it was a task for the person that you completed and they may repeat, keep it as the knowhow convention says. If a skill you followed worked unchanged, update only its Last worked line. Keep one skill per site and task. Otherwise keep nothing. Then end by giving your answer to the person again."
+}
+
+main 2>/dev/null
+exit 0

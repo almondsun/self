@@ -8,6 +8,7 @@ Where each tool stands, by the rings in [almighty's method](https://github.com/a
 |---|---|---|
 | Module structure, install and update | Claude plugins in a `self` marketplace, at project scope for `~/self`; Omarchy's post-update hook | [0001](decisions/0001-modules-scoped-to-the-folder.md), [0002](decisions/0002-update-through-omarchy.md) |
 | Claude Code settings in `~/self` | almighty's, unchanged, by the user's choice against the research's advice | [0003](decisions/0003-privacy.md) |
+| How Claude did a task for the person on a site, an app or a tool, kept in `~/self` | `knowhow` | [0005](decisions/0005-knowhow.md) |
 
 ## Trial
 
