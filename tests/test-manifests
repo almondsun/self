@@ -346,7 +346,7 @@ if [[ -d $repo/modules/knowhow ]]; then
     printf '%s' "$reason"
   }
 
-  # S-1: the convention whole, under the cap; nothing without jq.
+  # The convention whole, under the cap; nothing without jq.
   before=$(kstate)
   out=$(cd / && env -u CLAUDE_PROJECT_DIR "$khooks/session-start" </dev/null) || fail "the knowhow SessionStart hook exited non-zero"
   [[ $(jq -er '.hookSpecificOutput | select(.hookEventName == "SessionStart" and (.additionalContext | length) < 10000)
@@ -356,22 +356,22 @@ if [[ -d $repo/modules/knowhow ]]; then
   [[ -z $out ]] || fail "the knowhow SessionStart hook without jq printed something"
   [[ $(kstate) == "$before" ]] || fail "the knowhow SessionStart hook changed the temporary folder"
 
-  # T-3: outside work over 5 or more calls (side chains apart), nothing kept since the prompt.
+  # Outside work over 5 or more calls (side chains apart), nothing kept since the prompt.
   blocks outside none false -- 'knowhow (keep, block 1 of 1): this work used an outside system over 6 tool calls' 'Then end by giving your answer' >/dev/null
   blocks outside old false -- 'over 6 tool calls' >/dev/null
   blocks mcp none false -- 'over 5 tool calls' >/dev/null
   blocks outside none false cwd -- 'over 6 tool calls' >/dev/null
-  # T-1: continuing after a block.
+  # Continuing after a block.
   quiet outside none true
-  # T-2: short work, also counting a repeated id once and side chains apart.
+  # Short work, also counting a repeated id once and side chains apart.
   quiet short none false
   quiet repeated none false
-  # T-4: a skill kept since the prompt.
+  # A skill kept since the prompt.
   quiet outside kept false
   quiet outside kept false cwd
-  # T-5: long local work.
+  # Long local work.
   quiet local none false
-  # T-6: a kept file holds a session value: the file and the parameter, never
+  # A kept file holds a session value: the file and the parameter, never
   # the value, even when continuing; at most two such blocks since the prompt.
   for args in 'local leak false' 'outside leak true' 'outside leak false cwd'; do
     # shellcheck disable=SC2086 # the words are the arguments
@@ -386,18 +386,18 @@ if [[ -d $repo/modules/knowhow ]]; then
   quiet fed2-bare leak true
   quiet fed2 leak false
   quiet local leak-old false
-  # T-7: placeholders and safe forms.
+  # Placeholders and safe forms.
   quiet outside safe false
-  # T-8: a resumed session is judged on the new prompt only, from its time.
+  # A resumed session is judged on the new prompt only, from its time.
   quiet resumed none false
   blocks resumed-long between false -- 'over 6 tool calls' >/dev/null
-  # T-10: a notification or a compaction summary does not start the work
+  # A notification or a compaction summary does not start the work
   # afresh, and the save block, once after the prompt, does not come again.
   blocks notified none false -- 'over 6 tool calls' >/dev/null
   blocks compacted none false -- 'over 6 tool calls' >/dev/null
   quiet saved none false
   quiet saved-bare none false
-  # T-11: links written into files, or searched for, do not make work outside.
+  # Links written into files, or searched for, do not make work outside.
   quiet written none false
   quiet grepped none false
   # A new prompt starts every count afresh, even one that quotes a marker.
@@ -408,7 +408,7 @@ if [[ -d $repo/modules/knowhow ]]; then
   # Skills kept through symbolic links count as kept, and are scanned.
   quiet outside linked false
   blocks outside linked-leak false -- 'block 1 of 2' '.claude/skills/example-org-list/SKILL.md (sid)' >/dev/null
-  # T-9: bad input.
+  # Bad input.
   quiet missing none false
   quiet no-times none false
   quiet broken none false
