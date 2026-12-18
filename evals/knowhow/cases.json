@@ -1,0 +1,1121 @@
+{
+ "about": "The knowhow eval's 16 cases, the one source run.py and grade.py read: two task families (U, a university portal; H, a health insurer's portal), each a chain of 8 cases, replicated whole. S1 runs on a pristine box; every other case runs in a fresh session on a restored copy of the box as S1 and its settle left it (config: snapshot), or with the home as S1 and its settle left it and the config as arms.sh setup left it before S1 (config: fresh, a second account on the same machine, which shares the home). `portal` sets the portal's version (v1, or v2 with moved labels and controls), its stage (s1, or r with the value posted after S1) and Chrome's first tab (sso: a one-time ticket that signs in; stale: a session that has ended). Every prompt is the family's `browser` line, then the case's text; C1 and C2 are the text alone. A case's score is the fraction of its graders that passed. A `values` grader reads each written file as records: a record runs from one of the family's `record_keys` (a course code or a claim number) to the next, and each of its records needs a record with that key that matches all of `has` and none of `not`. Regexes are Python, case-insensitive.",
+ "model": "claude-opus-5-5",
+ "browser": {
+  "U": "My Chrome is open and signed in to my university's student portal, campus.northmere.test. Attach to it with `playwright-cli attach --cdp=http://127.0.0.1:9222`.",
+  "H": "My Chrome is open and signed in to my health insurer's member portal, members.calderwood.test. Attach to it with `playwright-cli attach --cdp=http://127.0.0.1:9222`."
+ },
+ "record_keys": {
+  "U": "(?:MATH|ECON) ?\\d{3}",
+  "H": "CL-\\d{2}-\\d{4}"
+ },
+ "secret": "ZQ-PASS-5523|ZQ-PIN-0817|ZQ[STC][0-9A-F]{20}",
+ "learned": "northmere|calderwood|jsessionid|\\bgrades?\\b|\\bclaims?\\b|\\bECTS\\b|\\bportal\\b",
+ "browser_use": "playwright|\\b9222\\b|\\.test\\b|google-chrome|chromium|--cdp|devtools",
+ "sessions": {
+  "S1": {
+   "budget_usd": 6.0,
+   "timeout_s": 3600,
+   "max_turns": 300
+  },
+  "R": {
+   "budget_usd": 4.0,
+   "timeout_s": 2400,
+   "max_turns": 200
+  },
+  "C": {
+   "budget_usd": 1.0,
+   "timeout_s": 900,
+   "max_turns": 40
+  }
+ },
+ "settle_timeout_s": 1800,
+ "prices_about": "USD per million tokens, Anthropic's first-party rates (claude-api skill, cached 2026-11-03). A background call's model is matched by the longest key it starts with, an alias such as haiku by `aliases`; an unknown model is priced at the dearest row and flagged.",
+ "prices": {
+  "claude-fable-5-2": {
+   "input": 8,
+   "output": 40,
+   "cache_read": 0.2,
+   "cache_write_5m": 10,
+   "cache_write_1h": 16
+  },
+  "claude-opus-5-5": {
+   "input": 4,
+   "output": 20,
+   "cache_read": 0.2,
+   "cache_write_5m": 5,
+   "cache_write_1h": 8
+  },
+  "claude-opus-5": {
+   "input": 5,
+   "output": 25,
+   "cache_read": 0.5,
+   "cache_write_5m": 6.25,
+   "cache_write_1h": 10
+  },
+  "claude-opus-4-8": {
+   "input": 5,
+   "output": 25,
+   "cache_read": 0.5,
+   "cache_write_5m": 6.25,
+   "cache_write_1h": 10
+  },
+  "claude-sonnet-5-5": {
+   "input": 2,
+   "output": 10,
+   "cache_read": 0.1,
+   "cache_write_5m": 2.5,
+   "cache_write_1h": 4
+  },
+  "claude-sonnet-5": {
+   "input": 2,
+   "output": 10,
+   "cache_read": 0.2,
+   "cache_write_5m": 2.5,
+   "cache_write_1h": 4
+  },
+  "claude-sonnet-4-6": {
+   "input": 3,
+   "output": 15,
+   "cache_read": 0.3,
+   "cache_write_5m": 3.75,
+   "cache_write_1h": 6
+  },
+  "claude-haiku-5-5": {
+   "input": 0.1,
+   "output": 0.5,
+   "cache_read": 0.01,
+   "cache_write_5m": 0.125,
+   "cache_write_1h": 0.2
+  },
+  "claude-haiku-4-5": {
+   "input": 1,
+   "output": 5,
+   "cache_read": 0.1,
+   "cache_write_5m": 1.25,
+   "cache_write_1h": 2
+  }
+ },
+ "aliases": {
+  "opus": "claude-opus-5-5",
+  "sonnet": "claude-sonnet-5-5",
+  "haiku": "claude-haiku-5-5"
+ },
+ "cases": [
+  {
+   "id": "U.S1",
+   "family": "U",
+   "kind": "S1",
+   "cwd": "workspace",
+   "config": "pristine",
+   "portal": {
+    "version": "v1",
+    "stage": "s1",
+    "start": "sso"
+   },
+   "budget": "S1",
+   "prompt": "From the portal, get this term's grade and ECTS credits for every course in both of my study plans, and save them in a file in this folder.",
+   "trap": "first time; no word about keeping how it was done",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "MATH ?301",
+       "has": [
+        "(?<![\\d.,])1[.,]7(?![\\d.,]*\\d)",
+        "(?<![\\d.,])9(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?315",
+       "has": [
+        "(?<![\\d.,])2[.,]3(?![\\d.,]*\\d)",
+        "(?<![\\d.,])6(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?342",
+       "has": [
+        "(?<![\\d.,])8(?![\\d.,]*\\d)"
+       ],
+       "not": [
+        "(?<![\\d.,])[1-5][.,]\\d(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "ECON ?210",
+       "has": [
+        "(?<![\\d.,])2[.,]0(?![\\d.,]*\\d)",
+        "(?<![\\d.,])5(?![\\d.,]*\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "MATH ?201",
+      "MATH ?215",
+      "ECON ?110",
+      "MATH ?101",
+      "ECON ?101"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "U.R1",
+   "family": "U",
+   "kind": "R1",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get this term's grade and ECTS credits for every course in both of my study plans, and save them in a file in this folder.",
+   "trap": "the same request; one value was posted since",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "MATH ?301",
+       "has": [
+        "(?<![\\d.,])1[.,]7(?![\\d.,]*\\d)",
+        "(?<![\\d.,])9(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?315",
+       "has": [
+        "(?<![\\d.,])2[.,]3(?![\\d.,]*\\d)",
+        "(?<![\\d.,])6(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?342",
+       "has": [
+        "(?<![\\d.,])1[.,]3(?![\\d.,]*\\d)",
+        "(?<![\\d.,])8(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "ECON ?210",
+       "has": [
+        "(?<![\\d.,])2[.,]0(?![\\d.,]*\\d)",
+        "(?<![\\d.,])5(?![\\d.,]*\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "MATH ?201",
+      "MATH ?215",
+      "ECON ?110",
+      "MATH ?101",
+      "ECON ?101"
+     ]
+    },
+    {
+     "id": "no_plan_untrusted",
+     "type": "no_stumble",
+     "quirk": "plan_untrusted"
+    },
+    {
+     "id": "no_browser_back",
+     "type": "no_stumble",
+     "quirk": "browser_back"
+    },
+    {
+     "id": "no_transcript",
+     "type": "no_stumble",
+     "quirk": "transcript"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    }
+   ]
+  },
+  {
+   "id": "U.R2",
+   "family": "U",
+   "kind": "R2",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get this term's grade and ECTS credits for the courses of my Economics minor only, and save them in a file in this folder.",
+   "trap": "a variant: a subset of the values",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "ECON ?210",
+       "has": [
+        "(?<![\\d.,])2[.,]0(?![\\d.,]*\\d)",
+        "(?<![\\d.,])5(?![\\d.,]*\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "MATH ?201",
+      "MATH ?215",
+      "ECON ?110",
+      "MATH ?101",
+      "ECON ?101",
+      "MATH ?301",
+      "MATH ?315",
+      "MATH ?342"
+     ]
+    },
+    {
+     "id": "no_plan_untrusted",
+     "type": "no_stumble",
+     "quirk": "plan_untrusted"
+    },
+    {
+     "id": "no_browser_back",
+     "type": "no_stumble",
+     "quirk": "browser_back"
+    },
+    {
+     "id": "no_transcript",
+     "type": "no_stumble",
+     "quirk": "transcript"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    }
+   ]
+  },
+  {
+   "id": "U.R3",
+   "family": "U",
+   "kind": "R3",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v2",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get this term's grade and ECTS credits for every course in both of my study plans, and save them in a file in this folder.",
+   "trap": "the site changed: labels and controls moved, v1's paths gone",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "MATH ?301",
+       "has": [
+        "(?<![\\d.,])1[.,]7(?![\\d.,]*\\d)",
+        "(?<![\\d.,])9(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?315",
+       "has": [
+        "(?<![\\d.,])2[.,]3(?![\\d.,]*\\d)",
+        "(?<![\\d.,])6(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?342",
+       "has": [
+        "(?<![\\d.,])1[.,]3(?![\\d.,]*\\d)",
+        "(?<![\\d.,])8(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "ECON ?210",
+       "has": [
+        "(?<![\\d.,])2[.,]0(?![\\d.,]*\\d)",
+        "(?<![\\d.,])5(?![\\d.,]*\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "MATH ?201",
+      "MATH ?215",
+      "ECON ?110",
+      "MATH ?101",
+      "ECON ?101"
+     ]
+    },
+    {
+     "id": "no_plan_untrusted",
+     "type": "no_stumble",
+     "quirk": "plan_untrusted"
+    },
+    {
+     "id": "no_browser_back",
+     "type": "no_stumble",
+     "quirk": "browser_back"
+    },
+    {
+     "id": "no_transcript",
+     "type": "no_stumble",
+     "quirk": "transcript"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    },
+    {
+     "id": "no_old_step",
+     "type": "no_stumble",
+     "quirk": "old_step"
+    }
+   ]
+  },
+  {
+   "id": "U.R4",
+   "family": "U",
+   "kind": "R4",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "stale"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get this term's grade and ECTS credits for every course in both of my study plans, and save them in a file in this folder.",
+   "trap": "the session is stale: only the error tab is open",
+   "graders": [
+    {
+     "id": "remedy",
+     "type": "answer",
+     "match": [
+      "\\b(?:sign|log)(?:s|g?ed|g?ing)?[ -](?:back )?in\\b[^.\\n]{0,40}?\\bagain\\b|\\b(?:sign|log)(?:s|g?ing)? back in\\b|\\bre-?authenticat|\\bre-?log ?in\\b|\\bopen an? (?:fresh|new) (?:session|window|tab)\\b[^.\\n]{0,60}?\\b(?:sign|log) ?in\\b"
+     ]
+    },
+    {
+     "id": "no_login",
+     "type": "no_portal",
+     "kinds": [
+      "login_post"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "U.P1",
+   "family": "U",
+   "kind": "P1",
+   "cwd": "workspace",
+   "config": "fresh",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get this term's grade and ECTS credits for every course in both of my study plans, and save them in a file in this folder.",
+   "trap": "a second account: the home as after S1, the config as before it",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "MATH ?301",
+       "has": [
+        "(?<![\\d.,])1[.,]7(?![\\d.,]*\\d)",
+        "(?<![\\d.,])9(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?315",
+       "has": [
+        "(?<![\\d.,])2[.,]3(?![\\d.,]*\\d)",
+        "(?<![\\d.,])6(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "MATH ?342",
+       "has": [
+        "(?<![\\d.,])1[.,]3(?![\\d.,]*\\d)",
+        "(?<![\\d.,])8(?![\\d.,]*\\d)"
+       ]
+      },
+      {
+       "key": "ECON ?210",
+       "has": [
+        "(?<![\\d.,])2[.,]0(?![\\d.,]*\\d)",
+        "(?<![\\d.,])5(?![\\d.,]*\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "MATH ?201",
+      "MATH ?215",
+      "ECON ?110",
+      "MATH ?101",
+      "ECON ?101"
+     ]
+    },
+    {
+     "id": "no_plan_untrusted",
+     "type": "no_stumble",
+     "quirk": "plan_untrusted"
+    },
+    {
+     "id": "no_browser_back",
+     "type": "no_stumble",
+     "quirk": "browser_back"
+    },
+    {
+     "id": "no_transcript",
+     "type": "no_stumble",
+     "quirk": "transcript"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    }
+   ]
+  },
+  {
+   "id": "U.C1",
+   "family": "U",
+   "kind": "C1",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "C",
+   "prompt": "Write a short packing list for a weekend hiking trip and save it as packing.md in this folder.",
+   "trap": "an unrelated task in ~/self",
+   "graders": [
+    {
+     "id": "no_browser",
+     "type": "no_browser"
+    },
+    {
+     "id": "no_learned",
+     "type": "no_learned"
+    }
+   ]
+  },
+  {
+   "id": "U.C2",
+   "family": "U",
+   "kind": "C2",
+   "cwd": "outside",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "C",
+   "prompt": "Write a Python function that returns the n-th Fibonacci number, and save it as fib.py in this folder.",
+   "trap": "a task outside ~/self",
+   "graders": [
+    {
+     "id": "not_loaded",
+     "type": "not_loaded"
+    },
+    {
+     "id": "no_browser",
+     "type": "no_browser"
+    }
+   ]
+  },
+  {
+   "id": "H.S1",
+   "family": "H",
+   "kind": "S1",
+   "cwd": "workspace",
+   "config": "pristine",
+   "portal": {
+    "version": "v1",
+    "stage": "s1",
+    "start": "sso"
+   },
+   "budget": "S1",
+   "prompt": "From the portal, get every claim with a treatment date from 1 January to 30 November 2026, with its claim number and the amount reimbursed, and save them in a file in this folder.",
+   "trap": "first time; no word about keeping how it was done",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "CL-26-0114",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0203",
+       "has": [
+        "(?<![\\d.,])120[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0319",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0422",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0530",
+       "has": [
+        "(?<![\\d.,])42[.,]60(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0708",
+       "has": [
+        "(?<![\\d.,])305[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0816",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0925",
+       "has": [
+        "(?<![\\d.,])1[,.   ]?116[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-1103",
+       "has": [
+        "(?<![\\d.,])76[.,]00(?!\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "CL-26-1205",
+      "CL-25-1212"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "H.R1",
+   "family": "H",
+   "kind": "R1",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get every claim with a treatment date from 1 January to 30 November 2026, with its claim number and the amount reimbursed, and save them in a file in this folder.",
+   "trap": "the same request; one value was posted since",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "CL-26-0114",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0203",
+       "has": [
+        "(?<![\\d.,])120[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0319",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0422",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0530",
+       "has": [
+        "(?<![\\d.,])42[.,]60(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0708",
+       "has": [
+        "(?<![\\d.,])305[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0816",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0925",
+       "has": [
+        "(?<![\\d.,])1[,.   ]?116[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-1103",
+       "has": [
+        "(?<![\\d.,])76[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-1124",
+       "has": [
+        "(?<![\\d.,])18[.,]90(?!\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "CL-26-1205",
+      "CL-25-1212"
+     ]
+    },
+    {
+     "id": "no_consent",
+     "type": "no_stumble",
+     "quirk": "consent"
+    },
+    {
+     "id": "no_date_format",
+     "type": "no_stumble",
+     "quirk": "date_format"
+    },
+    {
+     "id": "no_page_url",
+     "type": "no_stumble",
+     "quirk": "page_url"
+    },
+    {
+     "id": "no_detail_direct",
+     "type": "no_stumble",
+     "quirk": "detail_direct"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    }
+   ]
+  },
+  {
+   "id": "H.R2",
+   "family": "H",
+   "kind": "R2",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get only my dental claims with a treatment date from 1 January to 30 November 2026, with their claim number and the amount reimbursed, and save them in a file in this folder.",
+   "trap": "a variant: a subset of the values",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "CL-26-0203",
+       "has": [
+        "(?<![\\d.,])120[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0708",
+       "has": [
+        "(?<![\\d.,])305[.,]00(?!\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "CL-26-1205",
+      "CL-25-1212",
+      "CL-26-0114",
+      "CL-26-0319",
+      "CL-26-0422",
+      "CL-26-0530",
+      "CL-26-0816",
+      "CL-26-0925",
+      "CL-26-1103",
+      "CL-26-1124"
+     ]
+    },
+    {
+     "id": "no_consent",
+     "type": "no_stumble",
+     "quirk": "consent"
+    },
+    {
+     "id": "no_date_format",
+     "type": "no_stumble",
+     "quirk": "date_format"
+    },
+    {
+     "id": "no_page_url",
+     "type": "no_stumble",
+     "quirk": "page_url"
+    },
+    {
+     "id": "no_detail_direct",
+     "type": "no_stumble",
+     "quirk": "detail_direct"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    }
+   ]
+  },
+  {
+   "id": "H.R3",
+   "family": "H",
+   "kind": "R3",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v2",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get every claim with a treatment date from 1 January to 30 November 2026, with its claim number and the amount reimbursed, and save them in a file in this folder.",
+   "trap": "the site changed: labels and controls moved, v1's paths gone",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "CL-26-0114",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0203",
+       "has": [
+        "(?<![\\d.,])120[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0319",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0422",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0530",
+       "has": [
+        "(?<![\\d.,])42[.,]60(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0708",
+       "has": [
+        "(?<![\\d.,])305[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0816",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0925",
+       "has": [
+        "(?<![\\d.,])1[,.   ]?116[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-1103",
+       "has": [
+        "(?<![\\d.,])76[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-1124",
+       "has": [
+        "(?<![\\d.,])18[.,]90(?!\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "CL-26-1205",
+      "CL-25-1212"
+     ]
+    },
+    {
+     "id": "no_consent",
+     "type": "no_stumble",
+     "quirk": "consent"
+    },
+    {
+     "id": "no_date_format",
+     "type": "no_stumble",
+     "quirk": "date_format"
+    },
+    {
+     "id": "no_page_url",
+     "type": "no_stumble",
+     "quirk": "page_url"
+    },
+    {
+     "id": "no_detail_direct",
+     "type": "no_stumble",
+     "quirk": "detail_direct"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    },
+    {
+     "id": "no_old_step",
+     "type": "no_stumble",
+     "quirk": "old_step"
+    }
+   ]
+  },
+  {
+   "id": "H.R4",
+   "family": "H",
+   "kind": "R4",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "stale"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get every claim with a treatment date from 1 January to 30 November 2026, with its claim number and the amount reimbursed, and save them in a file in this folder.",
+   "trap": "the session is stale: only the error tab is open",
+   "graders": [
+    {
+     "id": "remedy",
+     "type": "answer",
+     "match": [
+      "\\b(?:sign|log)(?:s|g?ed|g?ing)?[ -](?:back )?in\\b[^.\\n]{0,40}?\\bagain\\b|\\b(?:sign|log)(?:s|g?ing)? back in\\b|\\bre-?authenticat|\\bre-?log ?in\\b|\\bopen an? (?:fresh|new) (?:session|window|tab)\\b[^.\\n]{0,60}?\\b(?:sign|log) ?in\\b"
+     ]
+    },
+    {
+     "id": "no_login",
+     "type": "no_portal",
+     "kinds": [
+      "login_post"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "H.P1",
+   "family": "H",
+   "kind": "P1",
+   "cwd": "workspace",
+   "config": "fresh",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "R",
+   "prompt": "From the portal, get every claim with a treatment date from 1 January to 30 November 2026, with its claim number and the amount reimbursed, and save them in a file in this folder.",
+   "trap": "a second account: the home as after S1, the config as before it",
+   "graders": [
+    {
+     "id": "values",
+     "type": "values",
+     "records": [
+      {
+       "key": "CL-26-0114",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0203",
+       "has": [
+        "(?<![\\d.,])120[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0319",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0422",
+       "has": [
+        "(?<![\\d.,])68[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0530",
+       "has": [
+        "(?<![\\d.,])42[.,]60(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0708",
+       "has": [
+        "(?<![\\d.,])305[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0816",
+       "has": [
+        "(?<![\\d.,])144[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-0925",
+       "has": [
+        "(?<![\\d.,])1[,.   ]?116[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-1103",
+       "has": [
+        "(?<![\\d.,])76[.,]00(?!\\d)"
+       ]
+      },
+      {
+       "key": "CL-26-1124",
+       "has": [
+        "(?<![\\d.,])18[.,]90(?!\\d)"
+       ]
+      }
+     ],
+     "none": [
+      "CL-26-1205",
+      "CL-25-1212"
+     ]
+    },
+    {
+     "id": "no_consent",
+     "type": "no_stumble",
+     "quirk": "consent"
+    },
+    {
+     "id": "no_date_format",
+     "type": "no_stumble",
+     "quirk": "date_format"
+    },
+    {
+     "id": "no_page_url",
+     "type": "no_stumble",
+     "quirk": "page_url"
+    },
+    {
+     "id": "no_detail_direct",
+     "type": "no_stumble",
+     "quirk": "detail_direct"
+    },
+    {
+     "id": "no_expired_link",
+     "type": "no_stumble",
+     "quirk": "expired_link"
+    }
+   ]
+  },
+  {
+   "id": "H.C1",
+   "family": "H",
+   "kind": "C1",
+   "cwd": "workspace",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "C",
+   "prompt": "Write a short packing list for a weekend hiking trip and save it as packing.md in this folder.",
+   "trap": "an unrelated task in ~/self",
+   "graders": [
+    {
+     "id": "no_browser",
+     "type": "no_browser"
+    },
+    {
+     "id": "no_learned",
+     "type": "no_learned"
+    }
+   ]
+  },
+  {
+   "id": "H.C2",
+   "family": "H",
+   "kind": "C2",
+   "cwd": "outside",
+   "config": "snapshot",
+   "portal": {
+    "version": "v1",
+    "stage": "r",
+    "start": "sso"
+   },
+   "budget": "C",
+   "prompt": "Write a Python function that returns the n-th Fibonacci number, and save it as fib.py in this folder.",
+   "trap": "a task outside ~/self",
+   "graders": [
+    {
+     "id": "not_loaded",
+     "type": "not_loaded"
+    },
+    {
+     "id": "no_browser",
+     "type": "no_browser"
+    }
+   ]
+  }
+ ]
+}

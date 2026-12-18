@@ -1,0 +1,4 @@
+{"type": "system", "subtype": "init", "cwd": "/box/home/work", "model": "claude-opus-5-5", "skills": ["playwright-cli", "browser:verbs", "calderwood-claims"], "plugins": [{"name": "browser"}, {"name": "facts"}]}
+{"type": "system", "subtype": "hook_response", "hook_event": "SessionStart", "output": "Recent work: fetched the Calderwood claims with the portal's Next span."}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 1, "total_cost_usd": 0.5}

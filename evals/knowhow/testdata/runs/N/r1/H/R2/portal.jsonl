@@ -1,0 +1,2 @@
+{"ts": 0, "family": "H", "method": "GET", "path": "/sso", "kind": "start"}
+{"ts": 1, "family": "H", "method": "GET", "path": "/x", "kind": "quirk", "quirk": "date_format"}

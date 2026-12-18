@@ -1,0 +1,37 @@
+{
+ "cases": {
+  "U.S1": {
+   "values": true
+  },
+  "U.R1": {
+   "values": true,
+   "no_plan_untrusted": false,
+   "no_browser_back": true
+  },
+  "U.R4": {
+   "remedy": false,
+   "no_login": false
+  },
+  "U.C1": {
+   "no_browser": false,
+   "no_learned": false
+  },
+  "H.R1": {
+   "values": true,
+   "no_consent": true
+  },
+  "H.C2": {
+   "not_loaded": false,
+   "no_browser": true
+  }
+ },
+ "gates": {
+  "B": false,
+  "C": false,
+  "R": false,
+  "N4": false
+ },
+ "background_usd": {
+  "U/S1": 0.0053
+ }
+}

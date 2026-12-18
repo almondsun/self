@@ -1,0 +1,8 @@
+{
+ "costUsd": 0.5,
+ "backgroundUsd": 0,
+ "turns": 1,
+ "seconds": 60,
+ "error": null,
+ "settle": {}
+}
