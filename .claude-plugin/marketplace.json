@@ -8,6 +8,11 @@
       "name": "facts",
       "source": "./modules/facts",
       "description": "Facts: what Claude learns about the person, kept in ~/self with the source and date of every value, the originals intact"
+    },
+    {
+      "name": "knowhow",
+      "source": "./modules/knowhow",
+      "description": "Knowhow: how Claude did a task for the person on a site, an app or a tool, kept in ~/self as a project skill and checked when used again"
     }
   ]
 }

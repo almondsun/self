@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Structural checks: the marketplace, the module plugins and the docs' links
-# are well formed, and the facts hook prints what it should in each state. What
-# a skill or the convention says is judged by evals on outcomes (almighty's
-# method), not here.
+# are well formed, and the facts and knowhow hooks print what they should in
+# each state. What a skill or a convention says is judged by evals on outcomes
+# (almighty's method), not here.
 set -euo pipefail
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -129,6 +129,293 @@ if [[ -d $repo/modules/facts ]]; then
   [[ $(context convention "$tmp/h4-none" -u CLAUDE_PROJECT_DIR) == *'## First use'* ]] ||
     fail "without CLAUDE_PROJECT_DIR or an index, the facts hook did not offer setup"
   no_index "$tmp/h4-none" -u CLAUDE_PROJECT_DIR
+fi
+
+# The knowhow module's hooks, with no model. SessionStart gives the convention
+# whole. The Stop hook is run on made-up transcripts in the real shape
+# (metadata lines without a timestamp first, attachments and meta entries, one
+# content item per assistant entry, a tool result after each call, side chains)
+# against projects whose skill files have set modification times. Every run
+# exits 0, prints a block or nothing, and leaves the temporary folder's listing
+# and the transcript's checksum unchanged.
+khooks=$repo/modules/knowhow/hooks
+if [[ -d $repo/modules/knowhow ]]; then
+  for h in session-start stop; do
+    [[ -x $khooks/$h ]] || fail "$khooks/$h is not executable"
+  done
+  ktmp=$(mktemp -d)
+  trap 'rm -rf -- ${tmp:+"$tmp"} "$ktmp"' EXIT
+  t0=1765000000
+  iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S.123Z; }
+  # Transcript lines.
+  meta() {
+    echo '{"type":"mode","mode":"normal","sessionId":"test"}'
+    echo '{"type":"permission-mode","permissionMode":"default","sessionId":"test"}'
+    echo '{"type":"file-history-snapshot","messageId":"m0","snapshot":{"trackedFileBackups":{}}}'
+  }
+  reminder() {
+    jq -nc --arg ts "$(iso "$1")" \
+      '{type: "user", isMeta: true, isSidechain: false, timestamp: $ts, message: {role: "user", content: "<system-reminder>a reminder</system-reminder>"}}'
+  }
+  # A prompt, its text a string with no origin or, with $3 "mixed", a human
+  # one whose items are an image, an earlier Stop hook's feedback and the text.
+  prompt() {
+    jq -nc --arg ts "$(iso "$1")" --arg text "$2" --arg form "${3:-}" '
+      {type: "user", isSidechain: false, timestamp: $ts, message: {role: "user", content: $text}}
+      | if $form == "mixed" then .origin = {kind: "human"} | .message.content = [{type: "image", source: {type: "base64", data: ""}},
+          {type: "text", text: "Stop hook feedback:\nan earlier block"}, {type: "text", text: $text}] else . end'
+    jq -nc --arg ts "$(iso "$1")" '{type: "attachment", isSidechain: false, timestamp: $ts, attachment: {type: "date"}}'
+    reminder "$1"
+  }
+  # $1 calls from time $2, of kind $3 (local, url, mcp, or a file tool or a
+  # search whose input holds a link), with ids from $4, on
+  # the main thread or, with $5 "side", a side chain's.
+  calls() {
+    local n=$1 ts=$2 kind=$3 id=$4 side=false i name input
+    [[ ${5:-} == side ]] && side=true
+    for ((i = 0; i < n; i++)); do
+      case $kind in
+        local) name=Bash input='{"command":"ls -la"}' ;;
+        url) name=Bash input='{"command":"browser goto https://portal.example.test/list?page=2"}' ;;
+        mcp) name=mcp__example__fetch input='{"query":"recent list"}' ;;
+        write) name=Write input='{"file_path":"notes.md","content":"Source: https://example.org/report"}' ;;
+        edit) name=Edit input='{"file_path":"notes.md","old_string":"Source","new_string":"Source: https://example.org/report"}' ;;
+        multiedit) name=MultiEdit input='{"file_path":"notes.md","edits":[{"old_string":"a","new_string":"https://example.org/a"}]}' ;;
+        notebookedit) name=NotebookEdit input='{"notebook_path":"notes.ipynb","new_source":"# https://example.org/b"}' ;;
+        grep) name=Grep input='{"pattern":"https://example.org","path":"."}' ;;
+      esac
+      jq -nc --arg ts "$(iso $((ts + i)))" --arg m "msg_$id$i" --arg id "toolu_$id$i" --arg name "$name" \
+        --argjson input "$input" --argjson side "$side" '
+        {type: "assistant", isSidechain: $side, timestamp: $ts, message: {id: $m, role: "assistant", content: [{type: "thinking", thinking: "next"}]}},
+        {type: "assistant", isSidechain: $side, timestamp: $ts, message: {id: $m, role: "assistant", content: [{type: "text", text: "Next step."}]}},
+        {type: "assistant", isSidechain: $side, timestamp: $ts, message: {id: $m, role: "assistant", content: [{type: "tool_use", id: $id, name: $name, input: $input}]}},
+        {type: "user", isSidechain: $side, timestamp: $ts, message: {role: "user", content: [{type: "tool_result", tool_use_id: $id, content: "done"}]}}'
+    done
+  }
+  answer() {
+    jq -nc --arg ts "$(iso "$1")" \
+      '{type: "assistant", isSidechain: false, timestamp: $ts, message: {id: "msg_answer", role: "assistant", content: [{type: "text", text: "Here it is."}]}}'
+  }
+  # A Stop hook's earlier block, the session-value block numbered $2 or, with $2
+  # "keep", the save block, as an attachment and as a user entry, with the
+  # "Stop hook feedback" prefix or, with $3 "bare", without it.
+  fed_back() {
+    local reason="knowhow (session value, block $2 of 2): .claude/skills/x/SKILL.md (sid)" prefix=$'Stop hook feedback:\n'
+    [[ $2 == keep ]] && reason='knowhow (keep, block 1 of 1): this work used an outside system over 6 tool calls'
+    [[ ${3:-} == bare ]] && prefix=''
+    jq -nc --arg ts "$(iso "$1")" --arg r "$reason" --arg p "$prefix" '
+      {type: "attachment", isSidechain: false, timestamp: $ts, attachment: {type: "hook_blocking_error", hookEvent: "Stop", blockingError: {blockingError: $r}}},
+      {type: "user", isSidechain: false, timestamp: $ts, message: {role: "user", content: ($p + $r)}}'
+  }
+  mkdir -p "$ktmp/t"
+  # A meta entry between the calls does not start the work afresh.
+  { meta; prompt $t0 'Get my list from the portal'; calls 3 $((t0 + 1)) url a; reminder $((t0 + 5)); calls 3 $((t0 + 6)) url h
+    calls 3 $((t0 + 1)) url s side; answer $((t0 + 20)); } >"$ktmp/t/outside"
+  { meta; prompt $t0 'Get my list'; calls 5 $((t0 + 1)) mcp b; answer $((t0 + 20)); } >"$ktmp/t/mcp"
+  # A background task's notification or a compaction summary mid-work is not
+  # the person's prompt.
+  notified() {
+    jq -nc --arg ts "$(iso "$1")" '{type: "user", isSidechain: false, timestamp: $ts,
+      origin: {kind: "task-notification", taskId: "t1"}, message: {role: "user", content: "Task t1 finished: done."}}'
+  }
+  summarised() {
+    jq -nc --arg ts "$(iso "$1")" '{type: "user", isSidechain: false, isCompactSummary: true, timestamp: $ts,
+      message: {role: "user", content: "This session is being continued from an earlier conversation."}}'
+  }
+  { meta; prompt $t0 'Get my list from the portal'; calls 3 $((t0 + 1)) url n; notified $((t0 + 5)); calls 3 $((t0 + 6)) url o
+    answer $((t0 + 20)); } >"$ktmp/t/notified"
+  { meta; prompt $t0 'Get my list from the portal'; calls 3 $((t0 + 1)) url i; summarised $((t0 + 5)); calls 3 $((t0 + 6)) url j
+    answer $((t0 + 20)); } >"$ktmp/t/compacted"
+  # Notes with links, written, edited and searched; and searches alone.
+  { meta; prompt $t0 'Write up my notes'; calls 2 $((t0 + 1)) write w; calls 2 $((t0 + 3)) edit x
+    calls 1 $((t0 + 5)) multiedit y; calls 1 $((t0 + 6)) notebookedit z; calls 2 $((t0 + 7)) grep q; answer $((t0 + 20)); } >"$ktmp/t/written"
+  { meta; prompt $t0 'Find the links in my notes'; calls 6 $((t0 + 1)) grep r; answer $((t0 + 20)); } >"$ktmp/t/grepped"
+  # A new prompt starts every count afresh: earlier outside work, its save
+  # block and value blocks, then local work, or outside work again.
+  earlier() {
+    meta
+    prompt $((t0 - 7200)) 'Get my list from the portal'
+    calls 8 $((t0 - 7199)) url k
+    fed_back $((t0 - 7150)) keep
+    fed_back $((t0 - 7140)) 1
+    fed_back $((t0 - 7130)) 2
+    answer $((t0 - 7100))
+  }
+  { earlier; prompt $t0 'Tidy this folder'; calls 6 $((t0 + 1)) local l; answer $((t0 + 20)); } >"$ktmp/t/reset-local"
+  { earlier; prompt $t0 'Get the other list'; calls 6 $((t0 + 1)) url m; answer $((t0 + 20)); } >"$ktmp/t/reset-outside"
+  # A person's prompt that quotes a marker mid-text is still a prompt.
+  { meta; prompt $((t0 - 7200)) 'Get my list from the portal'; calls 8 $((t0 - 7199)) url p
+    prompt $t0 'Why did you say "knowhow (session value, block 2 of 2)"?'; calls 2 $((t0 + 1)) url u; answer $((t0 + 20)); } >"$ktmp/t/quoted"
+  { meta; prompt $t0 'Get my list'; calls 4 $((t0 + 1)) url c; calls 3 $((t0 + 1)) url s side; answer $((t0 + 20)); } >"$ktmp/t/short"
+  # 5 tool_use entries, two with the same id: 4 calls.
+  { meta; prompt $t0 'Get my list'; calls 4 $((t0 + 1)) url d; calls 1 $((t0 + 9)) url d; answer $((t0 + 20)); } >"$ktmp/t/repeated"
+  { meta; prompt $t0 'Tidy this folder'; calls 8 $((t0 + 1)) local e; answer $((t0 + 20)); } >"$ktmp/t/local"
+  { cat "$ktmp/t/outside"; fed_back $((t0 + 21)) 1; answer $((t0 + 30)); } >"$ktmp/t/fed1"
+  { cat "$ktmp/t/fed1"; fed_back $((t0 + 31)) 2; answer $((t0 + 40)); } >"$ktmp/t/fed2"
+  { cat "$ktmp/t/outside"; fed_back $((t0 + 21)) 1 bare; answer $((t0 + 30)); } >"$ktmp/t/fed1-bare"
+  { cat "$ktmp/t/fed1-bare"; fed_back $((t0 + 31)) 2 bare; answer $((t0 + 40)); } >"$ktmp/t/fed2-bare"
+  { cat "$ktmp/t/outside"; fed_back $((t0 + 21)) keep; answer $((t0 + 30)); } >"$ktmp/t/saved"
+  { cat "$ktmp/t/outside"; fed_back $((t0 + 21)) keep bare; answer $((t0 + 30)); } >"$ktmp/t/saved-bare"
+  # A transcript still being written: its last line is cut short.
+  { cat "$ktmp/t/outside"; printf '{"type":"assistant","isSidechain":false,"message":{"content":[{"type":"tool_u'; } >"$ktmp/t/cut"
+  # Resumed after compaction: a long earlier prompt, then metadata, then a short new one.
+  resumed() {
+    meta
+    prompt $((t0 - 7200)) 'Get my list from the portal'
+    calls 8 $((t0 - 7199)) url f
+    answer $((t0 - 7100))
+    meta
+    echo '{"type":"summary","summary":"Earlier work","leafUuid":"u1"}'
+    prompt $t0 'And the other one?' mixed
+    calls "$1" $((t0 + 1)) url g
+    answer $((t0 + 20))
+  }
+  resumed 2 >"$ktmp/t/resumed"
+  resumed 6 >"$ktmp/t/resumed-long"
+  jq -c 'del(.timestamp)' "$ktmp/t/outside" >"$ktmp/t/no-times"
+  printf '{"type":"user","message":\n{not json\n' >"$ktmp/t/broken"
+
+  # Projects, their skill files dated around the prompt.
+  skill() {
+    local file=$ktmp/p/$1/.claude/skills/$2
+    mkdir -p -- "$(dirname -- "$file")"
+    cat >"$file"
+    touch -d "@$3" -- "$file"
+  }
+  mkdir -p "$ktmp/p/none"
+  printf -- '---\nname: example-org-list\n---\nLast worked: 2025-12-06\n' | skill old example-org-list/SKILL.md $((t0 - 100))
+  printf -- '---\nname: example-org-list\n---\nLast worked: 2025-12-06\n' | skill kept example-org-list/SKILL.md $((t0 + 60))
+  printf -- '---\nname: example-org-list\n---\nLast worked: 2025-12-06\n' | skill between example-org-list/SKILL.md $((t0 - 3000))
+  printf -- 'Open https://portal.example.test/list?sid=Ab12cd34Ef56gh78&page=2\nback=%%2Flist%%3BJSESSIONID%%3DQw12er34Ty56ui78\n' |
+    skill leak example-org-list/SKILL.md $((t0 + 60))
+  printf -- 'auth:\n  token: "x9Y8z7W6v5U4t3S2"\nnext: /list?cursor=Zz98Yy76Xx54Ww\n' | skill leak example-org-list/reference.md $((t0 + 61))
+  printf -- 'Open https://portal.example.test/list?sid=Ab12cd34Ef56gh78\n' | skill leak-old example-org-list/SKILL.md $((t0 - 100))
+  printf -- 'Open /list?sid=<session>&cursor=...\nSend token=YOUR_ACCESS_TOKEN\nLast worked: 2025-12-06\n' |
+    skill safe example-org-list/SKILL.md $((t0 + 60))
+  # Skills kept through symbolic links: a folder, clean, and a file that leaks.
+  printf -- '---\nname: example-org-list\n---\nLast worked: 2025-12-06\n' >"$ktmp/store-clean.md"
+  printf -- 'Open https://portal.example.test/list?sid=Ab12cd34Ef56gh78\n' >"$ktmp/store-leak.md"
+  mkdir -p "$ktmp/store/example-org-list" "$ktmp/p/linked/.claude/skills" "$ktmp/p/linked-leak/.claude/skills/example-org-list"
+  mv -- "$ktmp/store-clean.md" "$ktmp/store/example-org-list/SKILL.md"
+  ln -s -- "$ktmp/store/example-org-list" "$ktmp/p/linked/.claude/skills/example-org-list"
+  ln -s -- "$ktmp/store-leak.md" "$ktmp/p/linked-leak/.claude/skills/example-org-list/SKILL.md"
+  touch -d "@$((t0 + 60))" -- "$ktmp/store/example-org-list/SKILL.md" "$ktmp/store-leak.md"
+  mkdir -p "$ktmp/bin"
+  ln -s -- "$(command -v bash)" "$ktmp/bin/bash"
+
+  kstate() { find "$ktmp" -printf '%y %m %s %T@ %p\n' | sort; }
+  # The Stop hook's output on transcript $1 in project $2, with stop_hook_active
+  # $3. The project comes from CLAUDE_PROJECT_DIR, or with $4 "cwd" from the
+  # input's cwd; with $4 "nojq", jq is not on the PATH. $5, if given, replaces
+  # the input. A failure here ends the test, even inside $(...).
+  stop() {
+    local transcript=$ktmp/t/$1 project=$ktmp/p/$2 input before sum out status=0 env=(CLAUDE_PROJECT_DIR="$ktmp/p/$2")
+    input=$(jq -nc --arg t "$transcript" --arg c / --argjson a "$3" \
+      '{session_id: "test", transcript_path: $t, cwd: $c, hook_event_name: "Stop", stop_hook_active: $a}')
+    if [[ ${4:-} == cwd ]]; then
+      env=(-u CLAUDE_PROJECT_DIR)
+      input=$(jq -c --arg c "$project" '.cwd = $c' <<<"$input")
+    elif [[ ${4:-} == nojq ]]; then
+      env+=(PATH="$ktmp/bin")
+    fi
+    [[ -z ${5:-} ]] || input=$5
+    before=$(kstate)
+    sum=$(sha256sum 2>/dev/null <"$transcript" || true)
+    out=$(cd / && env "${env[@]}" "$khooks/stop" <<<"$input") || status=$?
+    ((status == 0)) || fail "the knowhow Stop hook exited $status on $1 in $2"
+    [[ $(kstate) == "$before" ]] || fail "the knowhow Stop hook changed the temporary folder on $1 in $2"
+    [[ $(sha256sum 2>/dev/null <"$transcript" || true) == "$sum" ]] || fail "the knowhow Stop hook changed the transcript $1"
+    printf '%s' "$out"
+  }
+  quiet() {
+    local out
+    out=$(stop "$@") || exit 1
+    [[ -z $out ]] || fail "the knowhow Stop hook blocked on $1 in $2 (active $3): $out"
+  }
+  # A block, whose reason holds each of the strings after --.
+  blocks() {
+    local args=() out reason
+    while [[ $1 != -- ]]; do args+=("$1"); shift; done
+    shift
+    out=$(stop "${args[@]}") || exit 1
+    reason=$(jq -er 'select(keys == ["decision", "reason"] and .decision == "block" and (.reason | length) < 10000) | .reason' <<<"$out") ||
+      fail "the knowhow Stop hook did not block on ${args[*]:0:3}: ${out:0:300}"
+    for want; do
+      [[ $reason == *"$want"* ]] || fail "the knowhow block on ${args[*]:0:3} does not say \"$want\": $reason"
+    done
+    printf '%s' "$reason"
+  }
+
+  # S-1: the convention whole, under the cap; nothing without jq.
+  before=$(kstate)
+  out=$(cd / && env -u CLAUDE_PROJECT_DIR "$khooks/session-start" </dev/null) || fail "the knowhow SessionStart hook exited non-zero"
+  [[ $(jq -er '.hookSpecificOutput | select(.hookEventName == "SessionStart" and (.additionalContext | length) < 10000)
+    | .additionalContext' <<<"$out") == "$(cat -- "$khooks/convention.md")" ]] ||
+    fail "the knowhow SessionStart hook did not give the convention whole, under 10,000 characters: ${out:0:300}"
+  out=$(cd / && env PATH="$ktmp/bin" "$khooks/session-start" </dev/null) || fail "the knowhow SessionStart hook without jq exited non-zero"
+  [[ -z $out ]] || fail "the knowhow SessionStart hook without jq printed something"
+  [[ $(kstate) == "$before" ]] || fail "the knowhow SessionStart hook changed the temporary folder"
+
+  # T-3: outside work over 5 or more calls (side chains apart), nothing kept since the prompt.
+  blocks outside none false -- 'knowhow (keep, block 1 of 1): this work used an outside system over 6 tool calls' 'Then end by giving your answer' >/dev/null
+  blocks outside old false -- 'over 6 tool calls' >/dev/null
+  blocks mcp none false -- 'over 5 tool calls' >/dev/null
+  blocks outside none false cwd -- 'over 6 tool calls' >/dev/null
+  # T-1: continuing after a block.
+  quiet outside none true
+  # T-2: short work, also counting a repeated id once and side chains apart.
+  quiet short none false
+  quiet repeated none false
+  # T-4: a skill kept since the prompt.
+  quiet outside kept false
+  quiet outside kept false cwd
+  # T-5: long local work.
+  quiet local none false
+  # T-6: a kept file holds a session value: the file and the parameter, never
+  # the value, even when continuing; at most two such blocks since the prompt.
+  for args in 'local leak false' 'outside leak true' 'outside leak false cwd'; do
+    # shellcheck disable=SC2086 # the words are the arguments
+    reason=$(blocks $args -- 'block 1 of 2' '.claude/skills/example-org-list/SKILL.md (sid, jsessionid)' \
+      '.claude/skills/example-org-list/reference.md (token, cursor)' 'Then end by giving your answer')
+    [[ $reason != *Ab12cd34Ef56gh78* && $reason != *x9Y8z7W6v5U4t3S2* && $reason != *Zz98Yy76Xx54Ww* && $reason != *Qw12er34Ty56ui78* && $reason != *"$ktmp"* ]] ||
+      fail "the knowhow block on $args holds a value or the project's path: $reason"
+  done
+  blocks fed1 leak true -- 'block 2 of 2' >/dev/null
+  quiet fed2 leak true
+  blocks fed1-bare leak true -- 'block 2 of 2' >/dev/null
+  quiet fed2-bare leak true
+  quiet fed2 leak false
+  quiet local leak-old false
+  # T-7: placeholders and safe forms.
+  quiet outside safe false
+  # T-8: a resumed session is judged on the new prompt only, from its time.
+  quiet resumed none false
+  blocks resumed-long between false -- 'over 6 tool calls' >/dev/null
+  # T-10: a notification or a compaction summary does not start the work
+  # afresh, and the save block, once after the prompt, does not come again.
+  blocks notified none false -- 'over 6 tool calls' >/dev/null
+  blocks compacted none false -- 'over 6 tool calls' >/dev/null
+  quiet saved none false
+  quiet saved-bare none false
+  # T-11: links written into files, or searched for, do not make work outside.
+  quiet written none false
+  quiet grepped none false
+  # A new prompt starts every count afresh, even one that quotes a marker.
+  quiet reset-local none false
+  blocks reset-outside none false -- 'knowhow (keep, block 1 of 1)' 'over 6 tool calls' >/dev/null
+  blocks reset-outside leak false -- 'block 1 of 2' >/dev/null
+  quiet quoted none false
+  # Skills kept through symbolic links count as kept, and are scanned.
+  quiet outside linked false
+  blocks outside linked-leak false -- 'block 1 of 2' '.claude/skills/example-org-list/SKILL.md (sid)' >/dev/null
+  # T-9: bad input.
+  quiet missing none false
+  quiet no-times none false
+  quiet broken none false
+  blocks cut none false -- 'over 6 tool calls' >/dev/null
+  quiet outside none false '' 'not json'
+  quiet outside none false '' '{"stop_hook_active": false}'
+  quiet outside none false nojq
 fi
 
 # Every relative link in the docs resolves.

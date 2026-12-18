@@ -7,9 +7,14 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 command -v shellcheck >/dev/null || fail "shellcheck is not installed: omarchy pkg add shellcheck"
-# The scripts at the top, the tests and the modules' hooks.
+# The scripts at the top, the tests and the modules' hook scripts (not their
+# hooks.json or the text they emit).
 shopt -s nullglob
-shellcheck --shell=bash "$repo/install" "$repo/update" "$repo"/tests/* "$repo"/modules/*/hooks/session-start ||
+hooks=()
+for f in "$repo"/modules/*/hooks/*; do
+  [[ -f $f && $f != *.json && $f != *.md ]] && hooks+=("$f")
+done
+shellcheck --shell=bash "$repo/install" "$repo/update" "$repo"/tests/* "${hooks[@]}" ||
   fail "shellcheck found problems"
 
 echo OK
