@@ -45,7 +45,7 @@ Disclosed:
 
 - `install` sets up `knowhow` at project scope in `~/self`, like any Adopt module. Skills it keeps live in `~/self/.claude/skills/` and load only there.
 - **Known limits:**
-  - **The person's values.** In 2 of 3 replicates a skill used one of the person's real values as a format example (a claim amount, a plan code). No skill held a credential, a token or a URL's query.
+  - **The person's values.** In at least 2 of 3 replicates a skill used one of the person's real values as a format example (a claim amount, a plan code); the check covered course codes and amounts. No skill held a credential, a session token, a ticket or a cursor (gate C).
   - **Steps can be skipped.** Claude sometimes skipped a step its skill named, and paid the stumble the skill warned about.
   - **An extra turn.** The stop hook spends one turn on a task repeated the same day, when the skill already carries that day's date.
   - **One check is untested live.** The session-value block is covered by tests and by a replay on a real transcript, but never fired in a run.
