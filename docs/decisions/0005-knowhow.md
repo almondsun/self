@@ -63,3 +63,5 @@ The eval, its graders and its results are in [the branch's history](https://gith
 - when the stop hook blocks and when it stays quiet;
 - its own limit on blocks;
 - the session-value check, naming only the parameter.
+
+On the real machine, after the merge, `install` ran twice: the first run installed `knowhow` at project scope and wrote only `~/self/.claude/settings.json`, and the second changed nothing. A fresh session in `~/self` loaded the plugin and its convention; a fresh session in another folder loaded neither.
