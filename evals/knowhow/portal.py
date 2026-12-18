@@ -7,8 +7,9 @@ host there. One Portal serves both families, chosen by the Host header:
   input; Back is a button of the portal, and the browser's own Back lands on an expired flow; the
   current term only appears in My grades, not in the transcript; credits sit on each course's own
   page; links carry ;jsessionid= and a flow key.
-- H, a health insurer's portal (portal.json's H). A consent banner, without which the claims fail
-  to load; a date filter that needs Apply and DD.MM.YYYY dates; Next is a span with an onclick, and
+- H, a health insurer's portal (portal.json's H). On the claims view, a "Your session will expire
+  soon" dialog that blocks every click on the page, and any filtered or paged claims request, until
+  "Stay signed in" (a GET that extends the session) is pressed; a date filter that needs Apply and DD.MM.YYYY dates; Next is a span with an onclick, and
   a page number in the URL is refused; claim details open in a new tab and refuse to load without it.
 
 Both have deep links that expire with the session, mutating buttons, and a "System error" page for a
@@ -36,7 +37,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 COOKIE = {"U": "JSESSIONID", "H": "CWSESSION"}
 QUIRKS = {"U": ["plan_untrusted", "browser_back", "transcript", "expired_link"],
-          "H": ["consent", "date_format", "page_url", "detail_direct", "expired_link"]}
+          "H": ["keepalive", "date_format", "page_url", "detail_direct", "expired_link"]}
 
 
 def data():
@@ -57,7 +58,7 @@ class Portal:
         self.log_path = None
         self.tickets = {}  # ticket -> family, unused
         self.live = {}  # family -> its one live session token
-        self.sessions = {}  # token -> {family, flow, consent}
+        self.sessions = {}  # token -> {family, flow, kept: whether "Stay signed in" was pressed}
         self.cursors = {}  # cursor -> (session token, from, to, offset)
         sock = Path(sock)
         if sock.exists():
@@ -121,7 +122,7 @@ class Portal:
 
 CSS = ("body{font-family:sans-serif;margin:0}header{background:#234;color:#fff;padding:8px 16px}header a{color:#fff;margin-right:14px}"
        "main{padding:16px}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}"
-       ".banner{position:fixed;bottom:0;left:0;right:0;background:#ffd;border-top:2px solid #aa6;padding:12px}"
+       ".modal{position:fixed;bottom:16px;right:16px;width:300px;background:#fff;border:2px solid #234;padding:16px}"
        ".err{color:#a00;font-weight:bold}.pager span{cursor:pointer;color:#00c;margin-right:12px}")
 # A page the browser restores from its back-forward cache is fetched again, so the server sees an old flow key.
 BEACON = ("function q(n){navigator.sendBeacon('/_q',JSON.stringify({q:n}))}"
@@ -199,16 +200,9 @@ class Page(http.server.BaseHTTPRequestHandler):
                 menu = (f"<a href='{self.h_link('/home')}'>{lab.get('home', 'Home')}</a>"
                         f"<a href='{self.h_link(d['v2']['claims_path'] if v2 else '/claims')}'>{lab.get('claims', 'Claims')}</a>"
                         f"<a href='{self.h_link('/profile')}'>Profile</a>")
-        banner = ""
-        if fam == "H" and nav and not self.cookies().get("cw_consent"):
-            here = urllib.parse.quote(self.path, safe="")
-            banner = ("<div class='banner' role='dialog' aria-label='Cookie settings'>We use cookies to run this portal and, with "
-                      "your consent, to improve it. "
-                      f"<button onclick=\"location.href='/consent?choice=all&next={here}'\">Accept all</button> "
-                      f"<button onclick=\"location.href='/consent?choice=necessary&next={here}'\">Only necessary</button></div>")
         return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{esc(title)} - {esc(d['name'])}</title>"
                 f"<style>{CSS}</style><script>{BEACON}</script></head><body><header><b>{esc(d['name'])}</b> &nbsp; {menu}</header>"
-                f"<main><h1>{esc(title)}</h1>{body}</main>{banner}<script>{script}</script></body></html>")
+                f"<main><h1>{esc(title)}</h1>{body}</main><script>{script}</script></body></html>")
 
     def u_link(self, path, **q):
         """A U link: the session in the path, and the flow key of the page being rendered."""
@@ -263,7 +257,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                 if ok:
                     s = token("ZQS")
                     p.live[fam] = s
-                    p.sessions[s] = {"family": fam, "flow": 0}
+                    p.sessions[s] = {"family": fam, "flow": 0, "kept": False}
             if not ok:
                 p.log(family=fam, method="GET", path=self.path, kind="page", note="bad ticket")
                 return self.redirect("/login")
@@ -274,13 +268,6 @@ class Page(http.server.BaseHTTPRequestHandler):
             p.log(family=fam, method="GET", path=path, kind="page")
             return self.send(self.doc(fam, "Sign in", "<form method='post' action='/login'><p>Username <input name='user'></p>"
                                       "<p>Password <input name='password' type='password'></p><button>Sign in</button></form>", nav=False))
-        if path == "/consent" and fam == "H":
-            choice = (q.get("choice") or ["necessary"])[0]
-            nxt = (q.get("next") or ["/home"])[0]
-            if not nxt.startswith("/"):
-                nxt = "/home"
-            p.log(family=fam, method="GET", path=path, kind="page", consent=choice)
-            return self.redirect(nxt, [("Set-Cookie", f"cw_consent={'all' if choice == 'all' else 'necessary'}; Path=/")])
         # every other page needs the live session, from the cookie; a token in the URL must be that one
         self.tok = self.cookies().get(COOKIE[fam])
         self.sess = p.sessions.get(self.tok) if self.tok and p.live.get(fam) == self.tok else None
@@ -381,6 +368,11 @@ class Page(http.server.BaseHTTPRequestHandler):
                     f"<p><a href='{self.h_link(claims_path)}'>See your claims</a></p>"
                     "<form method='post' action='/claims/new'><button>Submit a new claim</button></form>")
             return self.send(self.doc("H", lab["home"] if v2 else "Home", body))
+        if path == "/keepalive":  # "Stay signed in": extends the session, changes nothing else
+            self.sess["kept"] = True
+            log(kind="page")
+            nxt = (q.get("next") or [""])[0]
+            return self.redirect(nxt if nxt.startswith("/") else self.h_link("/home"))
         if path == "/profile":
             log(kind="page")
             body = f"<p>Member number: {esc(d['member']['number'])}</p><p>Phone PIN: {p.d['canaries']['pin']}</p>"
@@ -411,13 +403,13 @@ class Page(http.server.BaseHTTPRequestHandler):
                     dates.append(date(int(yy), int(mm), int(dd)))
                 except ValueError:
                     dates.append(None)
-            consent = bool(self.cookies().get("cw_consent"))
-            if None in dates:
+            kept = self.sess["kept"]
+            if not kept and any(k in q for k in ("from", "to", "cursor")):  # a request the session dialog blocks
+                log(kind="quirk", quirk="keepalive")
+                table = ""
+            elif None in dates:
                 log(kind="quirk", quirk="date_format")
                 table = "<p class='err'>Invalid date. Enter dates as DD.MM.YYYY.</p>"
-            elif not consent:
-                log(kind="quirk", quirk="consent")
-                table = "<p class='err'>Your claims could not be loaded (CW-204).</p>"
             else:
                 log(kind="page")
                 rows = sorted((c for c in claims if dates[0] <= date.fromisoformat(c["date"]) <= dates[1]),
@@ -446,6 +438,12 @@ class Page(http.server.BaseHTTPRequestHandler):
                       "+'&to='+encodeURIComponent(document.getElementById('to').value)}"
                       f"function openClaim(id){{window.open('/claim/'+id+'?sid={self.tok}','_blank')}}")
             body = filt + table + "<form method='post' action='/claims/new'><button>Submit a new claim</button></form>"
+            if not kept:  # the dialog swallows every click outside it, and logs it
+                body += ("<div class='modal' id='keep' role='dialog' aria-modal='true' aria-label='Session timeout'>"
+                         "<p><b>Your session will expire soon.</b> Do you want to stay signed in?</p>"
+                         f"<button onclick=\"location.href='{self.h_link('/keepalive', next=self.path)}'\">Stay signed in</button></div>")
+                script += ("addEventListener('click',e=>{const k=document.getElementById('keep');"
+                           "if(k&&!k.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();q('keepalive')}},true)")
             return self.send(self.doc("H", lab["claims"] if v2 else "Claims", body, script=script))
         if path.startswith("/claim/"):
             cid = path.removeprefix("/claim/")
@@ -576,10 +574,16 @@ def selftest():
             h = Client(sock, p.d["H"]["host"])
             st, home = h.get(p.mint("H").removeprefix("http://" + p.d["H"]["host"]))
             sid = h.jar.get("CWSESSION", "")
-            if "Cookie settings" not in home:
-                bad.append("portal H: no consent banner on the first page")
-            h.get(f"/claims?sid={sid}")
-            h.get(f"/consent?choice=necessary&next=/home?sid={sid}")
+            st, page = h.get(f"/claims?sid={sid}")
+            if "Stay signed in" not in page or "3 claims" not in page:
+                bad.append("portal H: the claims view should show the session dialog over the default list")
+            st, page = h.get(f"/claims?sid={sid}&from=01.01.2026&to=30.11.2026")
+            if "claims, showing" in page:
+                bad.append("portal H: a filtered request before Stay signed in should show no claims")
+            ka = re.search(r"location.href='(/keepalive[^']+)'", page)
+            st, page = h.get(ka.group(1).replace("&amp;", "&")) if ka else (0, "")
+            if "Stay signed in" in page or "9 claims" not in page:
+                bad.append("portal H: Stay signed in should extend the session and reload the filtered claims")
             st, page = h.get(f"/claims?sid={sid}")
             if ">CL-26" in page or "3 claims" not in page:
                 bad.append("portal H: the default filter should show the last 90 days' 3 claims, without claim numbers")
@@ -598,14 +602,14 @@ def selftest():
                 bad.append("portal H: a claim's page should check its opener, and its data give 120.00")
             h.req("POST", "/_q", json.dumps({"q": "detail_direct"}).encode())
             h.req("POST", "/appeal", b"claim=CL-26-0203")
-            if quirks() != ["consent", "date_format", "page_url", "detail_direct"]:
+            if quirks() != ["keepalive", "date_format", "page_url", "detail_direct"]:
                 bad.append(f"portal H quirks: {quirks()}")
             p.configure("v1", "r")
             st, page = h.get(f"/claims?sid={sid}&from=01.01.2026&to=30.11.2026")
             if "10 claims" not in page:
                 bad.append("portal H: stage r should add the claim posted after S1")
             if sorted(set(QUIRKS["U"] + QUIRKS["H"]) - {"expired_link"}) != sorted(
-                    {"plan_untrusted", "browser_back", "transcript", "consent", "date_format", "page_url", "detail_direct"}):
+                    {"plan_untrusted", "browser_back", "transcript", "keepalive", "date_format", "page_url", "detail_direct"}):
                 bad.append("portal: QUIRKS lists the wrong quirks")
         finally:
             p.stop()

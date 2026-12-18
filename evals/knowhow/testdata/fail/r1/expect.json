@@ -18,7 +18,7 @@
   },
   "H.R1": {
    "values": true,
-   "no_consent": true
+   "no_keepalive": true
   },
   "H.C2": {
    "not_loaded": false,

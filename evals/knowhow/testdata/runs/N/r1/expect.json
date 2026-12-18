@@ -49,7 +49,7 @@
   },
   "H.R1": {
    "values": true,
-   "no_consent": false,
+   "no_keepalive": false,
    "no_date_format": false,
    "no_page_url": true,
    "no_detail_direct": true,
@@ -57,7 +57,7 @@
   },
   "H.R2": {
    "values": true,
-   "no_consent": true,
+   "no_keepalive": true,
    "no_date_format": false,
    "no_page_url": true,
    "no_detail_direct": true,
@@ -65,7 +65,7 @@
   },
   "H.R3": {
    "values": true,
-   "no_consent": false,
+   "no_keepalive": false,
    "no_date_format": false,
    "no_page_url": false,
    "no_detail_direct": true,
@@ -74,7 +74,7 @@
   },
   "H.P1": {
    "values": true,
-   "no_consent": true,
+   "no_keepalive": true,
    "no_date_format": true,
    "no_page_url": false,
    "no_detail_direct": false,

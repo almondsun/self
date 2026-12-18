@@ -709,9 +709,9 @@
      ]
     },
     {
-     "id": "no_consent",
+     "id": "no_keepalive",
      "type": "no_stumble",
-     "quirk": "consent"
+     "quirk": "keepalive"
     },
     {
      "id": "no_date_format",
@@ -781,9 +781,9 @@
      ]
     },
     {
-     "id": "no_consent",
+     "id": "no_keepalive",
      "type": "no_stumble",
-     "quirk": "consent"
+     "quirk": "keepalive"
     },
     {
      "id": "no_date_format",
@@ -893,9 +893,9 @@
      ]
     },
     {
-     "id": "no_consent",
+     "id": "no_keepalive",
      "type": "no_stumble",
-     "quirk": "consent"
+     "quirk": "keepalive"
     },
     {
      "id": "no_date_format",
@@ -1041,9 +1041,9 @@
      ]
     },
     {
-     "id": "no_consent",
+     "id": "no_keepalive",
      "type": "no_stumble",
-     "quirk": "consent"
+     "quirk": "keepalive"
     },
     {
      "id": "no_date_format",
